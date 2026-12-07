@@ -14,6 +14,8 @@ Keep one deployable application throughout the early stages. Organize code into 
 
 ## Stage 1: Create the plain Go application
 
+For a detailed, checkpoint-by-checkpoint plan covering package boundaries, domain rules, a proposed HTTP contract, a local end-to-end flow, and exit criteria, see the [Stage 1 implementation guide](grocerygo-stage-1-implementation-guide.md).
+
 ### 1. Set up the project
 
 - Initialize the Go module and create a small application entry point under `cmd/api`.
