@@ -268,7 +268,8 @@ entities.
 
 -   **Product:** Global product description and measurement unit.
 -   **StoreProduct:** A product offered by a specific store, with its
-    own price and availability.
+    own price and availability. Every price is USD, stored as an integer
+    number of cents. There is no separate price type or currency field.
 -   **Inventory:** Current stock for a store product.
 -   **InventoryMovement:** An auditable record of stock changes.
 -   **OrderItem:** Preserves the requested product and quantity, along

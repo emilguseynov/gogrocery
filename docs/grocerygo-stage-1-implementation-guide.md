@@ -18,9 +18,9 @@ Add `GET /healthz`. It should return a small success response when the server is
 
 ### 3. Add sample stores and products
 
-Create Go types for stores, categories, products, prices, and stock. Add sample data for at least two active stores and one inactive store. Include products with different prices by store and one product with no stock.
+Create Go types for stores, categories, products, and stock. Add sample data for at least two active stores and one inactive store. Include products with different prices by store and one product with no stock.
 
-Keep prices as whole minor units, such as cents. Do not use floating-point numbers for money.
+Every price is USD. Store it as an `int64` number of cents on the store's product listing. Do not add a `Price` struct or a currency field. Do not use floating-point numbers for money.
 
 **Check:** The sample data demonstrates store-specific prices, inactive stores, and unavailable products.
 

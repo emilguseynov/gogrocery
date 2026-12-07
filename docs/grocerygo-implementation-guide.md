@@ -35,7 +35,7 @@ Begin with the concepts needed for shopping and fulfillment:
 - Payment and PaymentTransaction
 - Delivery
 
-Keep money in integer minor units, such as cents, and store measurement units explicitly. Preserve product name, unit, quantity, and price snapshots on order items so catalog edits do not rewrite order history.
+Every price is USD. Keep money as an `int64` number of cents on the value that owns it, such as a store product or an order item. Do not add a `Price` struct or a currency field, and do not use floating-point numbers. Store measurement units explicitly. Preserve product name, unit, quantity, and price snapshots on order items so catalog edits do not rewrite order history.
 
 An order item always refers to the product the customer requested. Fulfillment can fulfill all, some, or none of its requested quantity; it never replaces the product.
 
