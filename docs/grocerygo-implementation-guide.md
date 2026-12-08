@@ -20,7 +20,7 @@ For a detailed, checkpoint-by-checkpoint plan covering package boundaries, domai
 
 - Initialize the Go module and create a small application entry point under `cmd/api`.
 - Start with the Go standard library for configuration, logging, HTTP serving, and graceful shutdown. Add Gin later if its routing and middleware features become useful; the business packages should not depend on either HTTP choice.
-- Create only the packages needed to run the first flow. A reasonable start is `internal/domain`, `internal/service`, `internal/repository`, and `internal/transport/http`.
+- Create only the packages needed to run the first flow. A reasonable start is `internal/domain`, `internal/service`, `internal/repository`, and `internal/handler/http`.
 - Load settings such as the listen address from environment variables, with sensible local defaults.
 
 ### 2. Define the first business types
@@ -89,7 +89,7 @@ Make state changes explicit and validate legal transitions in one place. Add sta
 
 ### 8. Expose and document the first API
 
-Add HTTP handlers for the flows implemented so far. Keep transport code responsible for parsing requests, validating basic input shape, calling services, and mapping results to HTTP responses. Keep business decisions in services/domain code.
+Add HTTP handlers for the flows implemented so far under `internal/handler/http`. Handlers parse requests, validate basic input shape, call services, and map results to HTTP responses. `cmd/api` starts the server and registers those handlers. Keep business decisions in services/domain code.
 
 Document the API paths, request/response shapes, and error responses before adding more clients. Add a lightweight health endpoint and graceful shutdown. At this stage the app should run locally without PostgreSQL, Redis, Kafka, Docker, or external accounts.
 

@@ -4,11 +4,10 @@ import "gogrocery/internal/domain"
 
 // SampleCatalog is process-local stage 1 data. Restarting the server clears it.
 type SampleCatalog struct {
-	Stores        []domain.Store
-	Categories    []domain.Category
-	Products      []domain.Product
-	StoreProducts []domain.StoreProduct
-	Stock         []domain.Stock
+	Stores     []domain.Store
+	Categories []domain.Category
+	Products   []domain.Product
+	Offers     []domain.StoreOffer
 }
 
 func NewSampleCatalog() SampleCatalog {
@@ -27,21 +26,13 @@ func NewSampleCatalog() SampleCatalog {
 			{ID: 2, Name: "Milk", CategoryID: 2, Unit: "each"},
 			{ID: 3, Name: "Eggs", CategoryID: 2, Unit: "each"},
 		},
-		StoreProducts: []domain.StoreProduct{
-			{StoreID: 1, ProductID: 1, PriceCents: 129, Active: true},
-			{StoreID: 2, ProductID: 1, PriceCents: 149, Active: true},
-			{StoreID: 1, ProductID: 2, PriceCents: 399, Active: true},
-			{StoreID: 2, ProductID: 2, PriceCents: 349, Active: true},
-			{StoreID: 1, ProductID: 3, PriceCents: 499, Active: true},
-			{StoreID: 3, ProductID: 2, PriceCents: 299, Active: true},
-		},
-		Stock: []domain.Stock{
-			{StoreID: 1, ProductID: 1, Quantity: 40},
-			{StoreID: 2, ProductID: 1, Quantity: 25},
-			{StoreID: 1, ProductID: 2, Quantity: 12},
-			{StoreID: 2, ProductID: 2, Quantity: 8},
-			{StoreID: 1, ProductID: 3, Quantity: 0},
-			{StoreID: 3, ProductID: 2, Quantity: 4},
+		Offers: []domain.StoreOffer{
+			{StoreID: 1, ProductID: 1, PriceCents: 129, Active: true, Quantity: 40},
+			{StoreID: 2, ProductID: 1, PriceCents: 149, Active: true, Quantity: 25},
+			{StoreID: 1, ProductID: 2, PriceCents: 399, Active: true, Quantity: 12},
+			{StoreID: 2, ProductID: 2, PriceCents: 349, Active: true, Quantity: 8},
+			{StoreID: 1, ProductID: 3, PriceCents: 499, Active: true, Quantity: 0},
+			{StoreID: 3, ProductID: 2, PriceCents: 299, Active: true, Quantity: 4},
 		},
 	}
 }

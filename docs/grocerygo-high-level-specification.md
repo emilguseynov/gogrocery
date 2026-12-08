@@ -376,7 +376,7 @@ Within `internal/`, the initial logical responsibilities are:
 -   `domain/`: business entities and domain rules.
 -   `service/`: application use cases.
 -   `repository/`: persistence abstractions and implementations.
--   `transport/`: HTTP transport.
+-   `handler/http`: HTTP endpoints. Handlers parse requests, check basic input shape, call services, and write responses.
 -   `infrastructure/`: PostgreSQL, Redis, Kafka, and external
     integrations.
 -   `middleware/`: HTTP middleware.

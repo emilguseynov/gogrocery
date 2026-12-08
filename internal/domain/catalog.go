@@ -11,22 +11,26 @@ type Category struct {
 	Name string
 }
 
+type Unit string
+
+const (
+	UnitEach Unit = "each"
+	UnitKG   Unit = "kg"
+)
+
 type Product struct {
 	ID         uint32
 	Name       string
 	CategoryID uint32
-	Unit       string // for example "each" or "kg"
+	Unit       Unit
 }
 
-type StoreProduct struct {
+// StoreOffer is one product as sold by one store: its price and current quantity.
+// Persistence will store the listing and the inventory quantity separately.
+type StoreOffer struct {
 	StoreID    uint32
 	ProductID  uint32
 	PriceCents int64
 	Active     bool
-}
-
-type Stock struct {
-	StoreID   uint32
-	ProductID uint32
-	Quantity  uint32
+	Quantity   uint32
 }
