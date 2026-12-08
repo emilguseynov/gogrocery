@@ -1,0 +1,14 @@
+---
+description: Write code comments and commit messages in English
+alwaysApply: true
+---
+
+# English only
+
+In this repository, write code comments and Git commit messages in English.
+
+- Comments, doc comments, and commit subjects and bodies are English.
+- Commit subjects use Conventional Commits: `feat: Add catalog types`.
+- Do not use the team Russian commit format (`feat(WEB-XXXXX): Добавил…`) in this repository.
+- Identifiers and user-facing API text are English too.
+- Docs that are already English stay English. Do not translate them into Russian.
