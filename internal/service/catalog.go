@@ -14,9 +14,13 @@ type Catalog struct {
 	data *repository.SampleCatalog
 }
 
+func NewCatalog(data *repository.SampleCatalog) Catalog {
+	return Catalog{data: data}
+}
+
 // StoreProduct is one product as offered by a store, for customer browsing.
 type StoreProduct struct {
-	ID         uint32
+	ID         int64
 	Name       string
 	Category   string
 	Unit       domain.Unit
@@ -34,7 +38,7 @@ func (s *Catalog) ActiveStores() []domain.Store {
 	return activeStores
 }
 
-func (s *Catalog) Store(id uint32) (domain.Store, error) {
+func (s *Catalog) Store(id int64) (domain.Store, error) {
 	for _, store := range s.data.Stores {
 		if store.ID == id && store.Active {
 			return store, nil
@@ -43,7 +47,7 @@ func (s *Catalog) Store(id uint32) (domain.Store, error) {
 	return domain.Store{}, ErrStoreNotFound
 }
 
-func (s *Catalog) StoreProducts(storeID uint32, name string) ([]StoreProduct, error) {
+func (s *Catalog) StoreProducts(storeID int64, name string) ([]StoreProduct, error) {
 	if _, err := s.Store(storeID); err != nil {
 		return nil, err
 	}
@@ -74,7 +78,7 @@ func (s *Catalog) StoreProducts(storeID uint32, name string) ([]StoreProduct, er
 	return products, nil
 }
 
-func (s *Catalog) product(id uint32) (domain.Product, bool) {
+func (s *Catalog) product(id int64) (domain.Product, bool) {
 	for _, product := range s.data.Products {
 		if product.ID == id {
 			return product, true
@@ -83,7 +87,7 @@ func (s *Catalog) product(id uint32) (domain.Product, bool) {
 	return domain.Product{}, false
 }
 
-func (s *Catalog) category(id uint32) (domain.Category, bool) {
+func (s *Catalog) category(id int64) (domain.Category, bool) {
 	for _, category := range s.data.Categories {
 		if category.ID == id {
 			return category, true

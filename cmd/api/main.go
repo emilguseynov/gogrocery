@@ -9,15 +9,25 @@ import (
 	"os/signal"
 	"syscall"
 	"time"
+
+	"gogrocery/internal/handler"
+	"gogrocery/internal/repository"
+	"gogrocery/internal/service"
 )
 
 func main() {
+	repo := repository.NewSampleCatalog()
+	service := service.NewCatalog(&repo)
+	handler := handler.NewCatalog(&service)
+
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusOK)
 		_, _ = w.Write([]byte(`{"status":"ok"}`))
 	})
+
+	handler.Register(mux)
 
 	addr := os.Getenv("HTTP_ADDR")
 	if addr == "" {
