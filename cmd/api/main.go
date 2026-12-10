@@ -18,6 +18,9 @@ import (
 func main() {
 	repo := repository.NewSampleCatalog()
 	catalog := service.NewCatalog(repo)
+	cartRepo := repository.NewCartMemory()
+	cartService := service.NewCart(cartRepo, &catalog)
+	cartHandler := handler.NewCart(&cartService)
 	handler := handler.NewCatalog(&catalog)
 
 	mux := http.NewServeMux()
@@ -28,6 +31,7 @@ func main() {
 	})
 
 	handler.Register(mux)
+	cartHandler.Register(mux)
 
 	addr := os.Getenv("HTTP_ADDR")
 	if addr == "" {
