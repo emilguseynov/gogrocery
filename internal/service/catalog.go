@@ -11,10 +11,10 @@ import (
 var ErrStoreNotFound = errors.New("store not found")
 
 type Catalog struct {
-	data *repository.SampleCatalog
+	data repository.CatalogRepository
 }
 
-func NewCatalog(data *repository.SampleCatalog) Catalog {
+func NewCatalog(data repository.CatalogRepository) Catalog {
 	return Catalog{data: data}
 }
 
@@ -30,7 +30,7 @@ type StoreProduct struct {
 
 func (s *Catalog) ActiveStores() []domain.Store {
 	activeStores := make([]domain.Store, 0)
-	for _, store := range s.data.Stores {
+	for _, store := range s.data.Stores() {
 		if store.Active {
 			activeStores = append(activeStores, store)
 		}
@@ -39,12 +39,11 @@ func (s *Catalog) ActiveStores() []domain.Store {
 }
 
 func (s *Catalog) Store(id int64) (domain.Store, error) {
-	for _, store := range s.data.Stores {
-		if store.ID == id && store.Active {
-			return store, nil
-		}
+	store, ok := s.data.Store(id)
+	if !ok || !store.Active {
+		return domain.Store{}, ErrStoreNotFound
 	}
-	return domain.Store{}, ErrStoreNotFound
+	return store, nil
 }
 
 func (s *Catalog) StoreProducts(storeID int64, name string) ([]StoreProduct, error) {
@@ -54,18 +53,18 @@ func (s *Catalog) StoreProducts(storeID int64, name string) ([]StoreProduct, err
 
 	query := strings.ToLower(strings.TrimSpace(name))
 	products := make([]StoreProduct, 0)
-	for _, offer := range s.data.Offers {
-		if offer.StoreID != storeID || !offer.Active {
+	for _, offer := range s.data.OffersByStore(storeID) {
+		if !offer.Active {
 			continue
 		}
-		product, ok := s.product(offer.ProductID)
+		product, ok := s.data.Product(offer.ProductID)
 		if !ok {
 			continue
 		}
 		if query != "" && !strings.Contains(strings.ToLower(product.Name), query) {
 			continue
 		}
-		category, _ := s.category(product.CategoryID)
+		category, _ := s.data.Category(product.CategoryID)
 		products = append(products, StoreProduct{
 			ID:         product.ID,
 			Name:       product.Name,
@@ -76,22 +75,4 @@ func (s *Catalog) StoreProducts(storeID int64, name string) ([]StoreProduct, err
 		})
 	}
 	return products, nil
-}
-
-func (s *Catalog) product(id int64) (domain.Product, bool) {
-	for _, product := range s.data.Products {
-		if product.ID == id {
-			return product, true
-		}
-	}
-	return domain.Product{}, false
-}
-
-func (s *Catalog) category(id int64) (domain.Category, bool) {
-	for _, category := range s.data.Categories {
-		if category.ID == id {
-			return category, true
-		}
-	}
-	return domain.Category{}, false
 }

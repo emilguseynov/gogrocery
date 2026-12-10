@@ -17,8 +17,8 @@ import (
 
 func main() {
 	repo := repository.NewSampleCatalog()
-	service := service.NewCatalog(&repo)
-	handler := handler.NewCatalog(&service)
+	catalog := service.NewCatalog(repo)
+	handler := handler.NewCatalog(&catalog)
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {

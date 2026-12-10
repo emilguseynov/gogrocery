@@ -8,8 +8,7 @@ import (
 )
 
 func TestCatalogBrowse(t *testing.T) {
-	data := repository.NewSampleCatalog()
-	catalog := &Catalog{data: &data}
+	catalog := NewCatalog(repository.NewSampleCatalog())
 
 	stores := catalog.ActiveStores()
 	if len(stores) != 2 {
