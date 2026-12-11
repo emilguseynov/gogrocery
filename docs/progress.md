@@ -1,0 +1,99 @@
+# GroceryGo progress
+
+Track implementation against the [implementation guide](grocerygo-implementation-guide.md) and the [Stage 1 guide](grocerygo-stage-1-implementation-guide.md).
+
+**Now:** Stage 1, steps 5–6. Catalog browse works. Cart and checkout rules live in the service layer; the HTTP handlers for add and checkout only check the development customer and do not call the service yet.
+
+Data is in memory and resets when the process restarts. Do not add PostgreSQL, Redis, Kafka, Docker, real login, or real payment and delivery until their stages.
+
+## Stage 1: In-memory API
+
+- [x] **1. Create the Go application.** `go.mod` and `cmd/api` start an HTTP server on `:8080`, or `HTTP_ADDR`.
+- [x] **2. Health endpoint.** `GET /healthz` returns `{"status":"ok"}`. Ctrl+C shuts the server down.
+- [x] **3. Sample stores and products.** Two active stores, one inactive store, store-specific cent prices, and one product with zero stock.
+- [x] **4. Browse.** `GET /stores`, `GET /stores/{id}`, and `GET /stores/{id}/products` return the current price and availability. Inactive stores stay out of the list.
+  - [ ] Name search on the products endpoint. The catalog service already filters by name; the handler always passes an empty string.
+- [ ] **5. In-memory cart.** One cart per development customer and store. View it, add a product, change quantity, and remove a line. Reject non-positive quantities and products from another store.
+  - [x] Domain, in-memory repository, and service: get, add, set quantity, remove.
+  - [ ] `POST` to create or open the active cart.
+  - [ ] `GET` the cart.
+  - [ ] Wire `POST /carts/{id}/items` to `AddItem`.
+  - [ ] Set quantity and remove item endpoints.
+- [ ] **6. Checkout.** Turn the cart into an order. Reject an empty cart. Copy name, unit, quantity, and price so a later catalog change does not rewrite the order. Total comes from those copied prices.
+  - [x] Service checkout and order snapshot.
+  - [ ] Wire `POST /carts/{id}/checkout` to `Checkout`.
+- [ ] **7. Order status changes.** Start at `PLACED`. One function allows only legal moves, including `CANCELLED` and `PAYMENT_FAILED`. Record who changed the status when known. `DELIVERED` cannot go back to `READY_FOR_DELIVERY`.
+- [ ] **8. Store employee starts processing.** Sample employee, own store only, and only while the order is `PLACED`.
+- [ ] **9. Fulfill from stock.** Fulfill up to available quantity, record the shortfall, deduct stock once, and recalculate the total from fulfilled quantities. A mutex covers the update so two requests cannot spend the same stock.
+- [ ] **10. Simulated payment.** Success and failure are selectable. Payment status stays separate from order status. Capture and refund records reject a refund above the captured amount.
+- [ ] **11. Delivery status.** Sample operator. Delivery starts only after fulfillment and payment. Each change is recorded. A delivered order stays delivered.
+- [ ] **12. Consistent HTTP errors.** JSON with a short code and message. `400` invalid input, `404` missing record, `409` conflict. No internal error details.
+- [ ] **13. Run instructions and API examples.** How to start, sample IDs, development identities, and the full flow. State that data resets on restart.
+
+### Stage 1 is done when
+
+- [ ] The server starts locally and `/healthz` succeeds.
+- [ ] A customer can browse, fill a cart, and check out.
+- [ ] A store employee can fulfill all or part of an order without negative stock or product substitution.
+- [ ] Payment success and failure can both be shown.
+- [ ] An operator can advance delivery to `DELIVERED`.
+- [ ] Invalid requests return errors and do not leave data half changed.
+- [ ] The run instructions show the whole flow and say that data is temporary.
+
+## Stage 2: PostgreSQL
+
+- [ ] **9. Schema and migrations.** Goose migrations for users, addresses, stores, memberships, categories, products, store products, carts, cart items, inventory, inventory movements, orders, order items, order status history, payments, payment transactions, and delivery.
+- [ ] **10. PostgreSQL repositories.** `pgx` and `sqlc` behind the existing interfaces. Rows map to domain values. SQL errors stay out of handlers and business rules.
+- [ ] **11. Transactional fulfillment.** Lock inventory rows, recheck stock, deduct only fulfilled quantities, write movements, recalculate the total, and commit together. A retry does not deduct stock twice.
+- [ ] **12. Persist carts and orders.** Carts, orders, payments, delivery, and history survive a restart. Tests cover migrations, constraints, transactions, and concurrent inventory changes.
+
+### Stage 2 is done when
+
+- [ ] A restart does not lose business data.
+- [ ] The HTTP contract is unchanged.
+- [ ] Inventory and order updates stay consistent under concurrent requests.
+
+## Stage 3: Safeguards
+
+- [ ] **13. Authentication and authorization.** Registration, login, and roles for customers, store employees, store managers, and admins. Store membership is enforced. The development customer header is gone.
+- [ ] **14. Request safety and operations.** Field validation, request IDs, structured logs, idempotency keys for orders and payments, timeouts, connection limits, and failure and latency tracking.
+
+### Stage 3 is done when
+
+- [ ] Clients can retry without creating duplicate orders or payments.
+- [ ] Users only see data they are allowed to see.
+- [ ] Operators can diagnose common failures from logs.
+
+## Stage 4: Redis
+
+- [ ] **15. Local Redis.** Compose service and environment configuration. If Redis is down, core operations still use PostgreSQL.
+- [ ] **16. Catalog cache.** Cache-aside with a bounded TTL, versioned keys, hit and miss counts, and invalidation after catalog writes.
+- [ ] **17. Cart cache.** Persist cart changes to PostgreSQL first, then refresh or drop the Redis key. Checkout always reads PostgreSQL.
+- [ ] **18. Load comparison.** Same workload with and without Redis. Record throughput, p50/p95/p99, PostgreSQL load, hit rate, and behavior when Redis is down.
+
+### Stage 4 is done when
+
+- [ ] Catalog and cart reads use Redis.
+- [ ] PostgreSQL stays authoritative.
+- [ ] Invalidation and expiry work.
+- [ ] Redis failure falls back to PostgreSQL.
+- [ ] The load comparison is repeatable.
+
+## Stage 5: Kafka
+
+- [ ] **19. Events and topics.** Versioned events such as `OrderPlaced`, `OrderFulfilled`, `PaymentSucceeded`, and `DeliveryStatusChanged`, keyed by order ID when order matters.
+- [ ] **20. Transactional outbox.** Write the outbox row in the same PostgreSQL transaction as the business change.
+- [ ] **21. Publisher.** Read pending rows, publish, and mark published only after the broker acknowledges. Retries are safe.
+- [ ] **22. Consumer.** Notification consumer off the request path. Handlers are idempotent. Failed events retry and then go to a dead letter.
+- [ ] **23. Load comparison.** API latency, publish throughput, consumer lag, retries, and end-to-end delay, including broker or consumer interruption.
+
+### Stage 5 is done when
+
+- [ ] Business transactions write outbox records.
+- [ ] Publication survives retries.
+- [ ] Consumers handle duplicates.
+- [ ] A lagging consumer recovers without blocking checkout.
+
+## Stage 6: External providers
+
+- [ ] Real payment or courier integration, only if it is in scope. Keep the simulated payment and delivery interfaces so providers can be added without changing order rules.

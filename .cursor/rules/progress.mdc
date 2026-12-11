@@ -1,0 +1,23 @@
+---
+description: Keep docs/progress.md current as implementation work lands
+alwaysApply: true
+---
+
+# Progress tracking
+
+`docs/progress.md` is the checklist for this repository. Update it in the same change as the work it describes.
+
+- After you finish a step, or a nested part of a step, mark that item `[x]`.
+- Leave the parent item open until every nested item under it is done.
+- Rewrite the **Now:** line so it names the stage and the next unfinished step.
+- Check an item only when the code, test, or document for it is actually in the repo.
+- Add a nested item when work splits one existing step. Do not add stages that are not in the implementation guides.
+- Skip the file when the turn does not change implementation progress, such as a question or a review with no edits.
+
+```markdown
+- [ ] **5. In-memory cart.**
+  - [x] Wire `POST /carts/{id}/items` to `AddItem`.
+  - [ ] `GET` the cart.
+```
+
+**Now:** Stage 1, step 5. Item add is wired. The cart still has no GET endpoint.
