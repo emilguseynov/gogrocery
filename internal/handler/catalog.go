@@ -99,7 +99,7 @@ func (h *Catalog) ListStoreProducts(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	products, err := h.service.StoreProducts(id, "")
+	products, err := h.service.StoreProducts(id, r.URL.Query().Get("name"))
 	if err != nil {
 		http.Error(w, "No store with this id", http.StatusNotFound)
 		return

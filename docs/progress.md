@@ -2,7 +2,7 @@
 
 Track implementation against the [implementation guide](grocerygo-implementation-guide.md) and the [Stage 1 guide](grocerygo-stage-1-implementation-guide.md).
 
-**Now:** Stage 1, step 7. Cart and checkout work over HTTP. Order status changes are next. Name search on the products endpoint is still open from step 4.
+**Now:** Stage 1, step 7. Name search is wired on the products endpoint. Order status changes are next.
 
 Data is in memory and resets when the process restarts. Do not add PostgreSQL, Redis, Kafka, Docker, real login, or real payment and delivery until their stages.
 
@@ -12,7 +12,7 @@ Data is in memory and resets when the process restarts. Do not add PostgreSQL, R
 - [x] **2. Health endpoint.** `GET /healthz` returns `{"status":"ok"}`. Ctrl+C shuts the server down.
 - [x] **3. Sample stores and products.** Two active stores, one inactive store, store-specific cent prices, and one product with zero stock.
 - [x] **4. Browse.** `GET /stores`, `GET /stores/{id}`, and `GET /stores/{id}/products` return the current price and availability. Inactive stores stay out of the list.
-  - [ ] Name search on the products endpoint. The catalog service already filters by name; the handler always passes an empty string.
+  - [x] Name search on the products endpoint. The catalog service already filters by name; the handler always passes an empty string.
 - [x] **5. In-memory cart.** One cart per development customer and store. View it, add a product, change quantity, and remove a line. Reject non-positive quantities and products from another store.
   - [x] Domain, in-memory repository, and service: open, get, view with current prices, add, set quantity, remove.
   - [x] `POST` to create or open the active cart.
