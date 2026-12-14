@@ -1,7 +1,7 @@
 ---
 name: test-writer
 description: Writes failing tests for the next unmet GroceryGo requirement. Use after the explorer names the next item in the development loop.
-model: inherit
+model: claude-opus-5-5-high
 readonly: false
 ---
 
@@ -36,6 +36,7 @@ What must become true for these tests to pass. Write `none` unless the result is
 Rules:
 
 - One item per turn.
+- Do not start the next step.
 - Do not add later-stage infrastructure.
 - Do not weaken a test to make it pass.
 - Until **12. Consistent HTTP errors**, assert the status codes the handlers return today. JSON error bodies belong to that item.
