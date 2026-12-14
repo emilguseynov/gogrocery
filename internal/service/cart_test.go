@@ -2,6 +2,7 @@ package service
 
 import (
 	"errors"
+	"strconv"
 	"testing"
 
 	"gogrocery/internal/domain"
@@ -244,6 +245,11 @@ func TestCheckout(t *testing.T) {
 	if order.Status != domain.OrderPlaced || order.TotalCents != 298 {
 		t.Fatalf("order: %+v", order)
 	}
+	// Checkout records the initial PLACED change. The actor is the customer id.
+	actor := strconv.FormatInt(domain.DevCustomerID, 10)
+	if len(order.StatusChanges) != 1 || order.StatusChanges[0].From != "" || order.StatusChanges[0].To != domain.OrderPlaced || order.StatusChanges[0].Actor != actor {
+		t.Fatalf("status changes: %+v", order.StatusChanges)
+	}
 	if len(order.Items) != 1 || order.Items[0].Name != "Banana" || order.Items[0].Unit != domain.UnitKG || order.Items[0].PriceCents != 149 || order.Items[0].Quantity != 2 {
 		t.Fatalf("order item: %+v", order.Items)
 	}
@@ -254,6 +260,9 @@ func TestCheckout(t *testing.T) {
 	}
 	if stored.TotalCents != 298 || stored.Items[0].PriceCents != 149 {
 		t.Fatalf("stored order: %+v", stored)
+	}
+	if len(stored.StatusChanges) != 1 || stored.StatusChanges[0].To != domain.OrderPlaced || stored.StatusChanges[0].Actor != actor {
+		t.Fatalf("stored status changes: %+v", stored.StatusChanges)
 	}
 
 	cart, err := svc.Get(domain.DevCustomerID, created.ID)

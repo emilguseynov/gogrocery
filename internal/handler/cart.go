@@ -66,13 +66,20 @@ type orderItemResponse struct {
 	PriceCents int64       `json:"priceCents"`
 }
 
+type orderStatusChangeResponse struct {
+	From  domain.OrderStatus `json:"from"`
+	To    domain.OrderStatus `json:"to"`
+	Actor string             `json:"actor"`
+}
+
 type orderResponse struct {
-	ID         int64               `json:"id"`
-	CustomerID int64               `json:"customerId"`
-	StoreID    int64               `json:"storeId"`
-	Status     domain.OrderStatus  `json:"status"`
-	Items      []orderItemResponse `json:"items"`
-	TotalCents int64               `json:"totalCents"`
+	ID            int64                       `json:"id"`
+	CustomerID    int64                       `json:"customerId"`
+	StoreID       int64                       `json:"storeId"`
+	Status        domain.OrderStatus          `json:"status"`
+	Items         []orderItemResponse         `json:"items"`
+	TotalCents    int64                       `json:"totalCents"`
+	StatusChanges []orderStatusChangeResponse `json:"statusChanges"`
 }
 
 func newCartResponse(view service.CartView) cartResponse {
@@ -107,13 +114,22 @@ func newOrderResponse(order domain.Order) orderResponse {
 			PriceCents: item.PriceCents,
 		})
 	}
+	changes := make([]orderStatusChangeResponse, 0, len(order.StatusChanges))
+	for _, change := range order.StatusChanges {
+		changes = append(changes, orderStatusChangeResponse{
+			From:  change.From,
+			To:    change.To,
+			Actor: change.Actor,
+		})
+	}
 	return orderResponse{
-		ID:         order.ID,
-		CustomerID: order.CustomerID,
-		StoreID:    order.StoreID,
-		Status:     order.Status,
-		Items:      items,
-		TotalCents: order.TotalCents,
+		ID:            order.ID,
+		CustomerID:    order.CustomerID,
+		StoreID:       order.StoreID,
+		Status:        order.Status,
+		Items:         items,
+		TotalCents:    order.TotalCents,
+		StatusChanges: changes,
 	}
 }
 

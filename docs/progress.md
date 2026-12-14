@@ -2,7 +2,7 @@
 
 Track implementation against the [implementation guide](grocerygo-implementation-guide.md) and the [Stage 1 guide](grocerygo-stage-1-implementation-guide.md).
 
-**Now:** Stage 1, step 7. Name search is wired on the products endpoint. Order status changes are next.
+**Now:** Stage 1, step 8. Order status changes are recorded. A store employee starts processing next.
 
 Data is in memory and resets when the process restarts. Do not add PostgreSQL, Redis, Kafka, Docker, real login, or real payment and delivery until their stages.
 
@@ -22,7 +22,7 @@ Data is in memory and resets when the process restarts. Do not add PostgreSQL, R
 - [x] **6. Checkout.** Turn the cart into an order. Reject an empty cart. Copy name, unit, quantity, and price so a later catalog change does not rewrite the order. Total comes from those copied prices.
   - [x] Service checkout and order snapshot.
   - [x] Wire `POST /carts/{id}/checkout` to `Checkout`.
-- [ ] **7. Order status changes.** Start at `PLACED`. One function allows only legal moves, including `CANCELLED` and `PAYMENT_FAILED`. Record who changed the status when known. `DELIVERED` cannot go back to `READY_FOR_DELIVERY`.
+- [x] **7. Order status changes.** Start at `PLACED`. One function allows only legal moves, including `CANCELLED` and `PAYMENT_FAILED`. Record who changed the status when known. `DELIVERED` cannot go back to `READY_FOR_DELIVERY`.
 - [ ] **8. Store employee starts processing.** Sample employee, own store only, and only while the order is `PLACED`.
 - [ ] **9. Fulfill from stock.** Fulfill up to available quantity, record the shortfall, deduct stock once, and recalculate the total from fulfilled quantities. A mutex covers the update so two requests cannot spend the same stock.
 - [ ] **10. Simulated payment.** Success and failure are selectable. Payment status stays separate from order status. Capture and refund records reject a refund above the captured amount.

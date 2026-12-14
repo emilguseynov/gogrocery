@@ -2,6 +2,7 @@ package service
 
 import (
 	"errors"
+	"strconv"
 
 	"gogrocery/internal/domain"
 	"gogrocery/internal/repository"
@@ -252,13 +253,18 @@ func (s *Cart) orderFromCart(cart domain.Cart) (domain.Order, error) {
 			PriceCents: line.PriceCents,
 		}
 	}
-	return domain.Order{
+	order := domain.Order{
 		CustomerID: cart.CustomerID,
 		StoreID:    cart.StoreID,
-		Status:     domain.OrderPlaced,
 		Items:      items,
 		TotalCents: total,
-	}, nil
+	}
+	// The first status is recorded through ChangeStatus so checkout stores
+	// one history row, from empty to PLACED, attributed to the customer.
+	if err := order.ChangeStatus(domain.OrderPlaced, strconv.FormatInt(cart.CustomerID, 10)); err != nil {
+		return domain.Order{}, err
+	}
+	return order, nil
 }
 
 func (s *Cart) save(cart domain.Cart) (domain.Cart, error) {
