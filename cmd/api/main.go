@@ -19,7 +19,8 @@ func main() {
 	repo := repository.NewSampleCatalog()
 	catalog := service.NewCatalog(repo)
 	cartRepo := repository.NewCartMemory()
-	cartService := service.NewCart(cartRepo, &catalog)
+	orderRepo := repository.NewOrderMemory()
+	cartService := service.NewCart(cartRepo, orderRepo, &catalog)
 	cartHandler := handler.NewCart(&cartService)
 	handler := handler.NewCatalog(&catalog)
 

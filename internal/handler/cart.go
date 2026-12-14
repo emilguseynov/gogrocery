@@ -1,8 +1,13 @@
 package handler
 
 import (
+	"encoding/json"
+	"errors"
 	"net/http"
+	"strconv"
 
+	"gogrocery/internal/domain"
+	"gogrocery/internal/repository"
 	"gogrocery/internal/service"
 )
 
@@ -15,20 +20,279 @@ func NewCart(service *service.Cart) Cart {
 }
 
 func (h *Cart) Register(mux *http.ServeMux) {
+	mux.HandleFunc("POST /carts", h.Open)
+	mux.HandleFunc("GET /carts/{id}", h.Get)
 	mux.HandleFunc("POST /carts/{id}/items", h.AddItem)
+	mux.HandleFunc("PUT /carts/{id}/items/{productId}", h.SetQuantity)
+	mux.HandleFunc("DELETE /carts/{id}/items/{productId}", h.RemoveItem)
 	mux.HandleFunc("POST /carts/{id}/checkout", h.Checkout)
 }
 
-func (h *Cart) AddItem(w http.ResponseWriter, r *http.Request) {
-	if _, err := devCustomerID(r); err != nil {
-		http.Error(w, "development customer required", http.StatusBadRequest)
-		return
+type openCartRequest struct {
+	StoreID int64 `json:"storeId"`
+}
+
+type addItemRequest struct {
+	ProductID int64 `json:"productId"`
+	Quantity  int64 `json:"quantity"`
+}
+
+type setQuantityRequest struct {
+	Quantity int64 `json:"quantity"`
+}
+
+type cartLineResponse struct {
+	ProductID  int64       `json:"productId"`
+	Name       string      `json:"name"`
+	Unit       domain.Unit `json:"unit"`
+	Quantity   int64       `json:"quantity"`
+	PriceCents int64       `json:"priceCents"`
+	Available  bool        `json:"available"`
+}
+
+type cartResponse struct {
+	ID         int64              `json:"id"`
+	CustomerID int64              `json:"customerId"`
+	StoreID    int64              `json:"storeId"`
+	Items      []cartLineResponse `json:"items"`
+	TotalCents int64              `json:"totalCents"`
+}
+
+type orderItemResponse struct {
+	ProductID  int64       `json:"productId"`
+	Name       string      `json:"name"`
+	Unit       domain.Unit `json:"unit"`
+	Quantity   int64       `json:"quantity"`
+	PriceCents int64       `json:"priceCents"`
+}
+
+type orderResponse struct {
+	ID         int64               `json:"id"`
+	CustomerID int64               `json:"customerId"`
+	StoreID    int64               `json:"storeId"`
+	Status     domain.OrderStatus  `json:"status"`
+	Items      []orderItemResponse `json:"items"`
+	TotalCents int64               `json:"totalCents"`
+}
+
+func newCartResponse(view service.CartView) cartResponse {
+	items := make([]cartLineResponse, 0, len(view.Items))
+	for _, item := range view.Items {
+		items = append(items, cartLineResponse{
+			ProductID:  item.ProductID,
+			Name:       item.Name,
+			Unit:       item.Unit,
+			Quantity:   item.Quantity,
+			PriceCents: item.PriceCents,
+			Available:  item.Available,
+		})
+	}
+	return cartResponse{
+		ID:         view.ID,
+		CustomerID: view.CustomerID,
+		StoreID:    view.StoreID,
+		Items:      items,
+		TotalCents: view.TotalCents,
 	}
 }
 
-func (h *Cart) Checkout(w http.ResponseWriter, r *http.Request) {
-	if _, err := devCustomerID(r); err != nil {
-		http.Error(w, "development customer required", http.StatusBadRequest)
+func newOrderResponse(order domain.Order) orderResponse {
+	items := make([]orderItemResponse, 0, len(order.Items))
+	for _, item := range order.Items {
+		items = append(items, orderItemResponse{
+			ProductID:  item.ProductID,
+			Name:       item.Name,
+			Unit:       item.Unit,
+			Quantity:   item.Quantity,
+			PriceCents: item.PriceCents,
+		})
+	}
+	return orderResponse{
+		ID:         order.ID,
+		CustomerID: order.CustomerID,
+		StoreID:    order.StoreID,
+		Status:     order.Status,
+		Items:      items,
+		TotalCents: order.TotalCents,
+	}
+}
+
+// POST /carts
+func (h *Cart) Open(w http.ResponseWriter, r *http.Request) {
+	customerID, ok := requireDevCustomer(w, r)
+	if !ok {
 		return
+	}
+
+	var req openCartRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, "invalid request", http.StatusBadRequest)
+		return
+	}
+	if req.StoreID <= 0 {
+		http.Error(w, "invalid store id", http.StatusBadRequest)
+		return
+	}
+
+	cart, err := h.service.Open(customerID, req.StoreID)
+	if err != nil {
+		writeCartError(w, err)
+		return
+	}
+	h.writeCartView(w, customerID, cart.ID)
+}
+
+// GET /carts/{id}
+func (h *Cart) Get(w http.ResponseWriter, r *http.Request) {
+	customerID, ok := requireDevCustomer(w, r)
+	if !ok {
+		return
+	}
+	cartID, ok := pathID(w, r, "id")
+	if !ok {
+		return
+	}
+	h.writeCartView(w, customerID, cartID)
+}
+
+// POST /carts/{id}/items
+func (h *Cart) AddItem(w http.ResponseWriter, r *http.Request) {
+	customerID, ok := requireDevCustomer(w, r)
+	if !ok {
+		return
+	}
+	cartID, ok := pathID(w, r, "id")
+	if !ok {
+		return
+	}
+
+	var req addItemRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, "invalid request", http.StatusBadRequest)
+		return
+	}
+
+	if _, err := h.service.AddItem(customerID, cartID, req.ProductID, req.Quantity); err != nil {
+		writeCartError(w, err)
+		return
+	}
+	h.writeCartView(w, customerID, cartID)
+}
+
+// PUT /carts/{id}/items/{productId}
+func (h *Cart) SetQuantity(w http.ResponseWriter, r *http.Request) {
+	customerID, ok := requireDevCustomer(w, r)
+	if !ok {
+		return
+	}
+	cartID, ok := pathID(w, r, "id")
+	if !ok {
+		return
+	}
+	productID, ok := pathID(w, r, "productId")
+	if !ok {
+		return
+	}
+
+	var req setQuantityRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, "invalid request", http.StatusBadRequest)
+		return
+	}
+
+	if _, err := h.service.SetQuantity(customerID, cartID, productID, req.Quantity); err != nil {
+		writeCartError(w, err)
+		return
+	}
+	h.writeCartView(w, customerID, cartID)
+}
+
+// DELETE /carts/{id}/items/{productId}
+func (h *Cart) RemoveItem(w http.ResponseWriter, r *http.Request) {
+	customerID, ok := requireDevCustomer(w, r)
+	if !ok {
+		return
+	}
+	cartID, ok := pathID(w, r, "id")
+	if !ok {
+		return
+	}
+	productID, ok := pathID(w, r, "productId")
+	if !ok {
+		return
+	}
+
+	if _, err := h.service.RemoveItem(customerID, cartID, productID); err != nil {
+		writeCartError(w, err)
+		return
+	}
+	h.writeCartView(w, customerID, cartID)
+}
+
+// POST /carts/{id}/checkout
+func (h *Cart) Checkout(w http.ResponseWriter, r *http.Request) {
+	customerID, ok := requireDevCustomer(w, r)
+	if !ok {
+		return
+	}
+	cartID, ok := pathID(w, r, "id")
+	if !ok {
+		return
+	}
+
+	order, err := h.service.Checkout(customerID, cartID)
+	if err != nil {
+		writeCartError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, newOrderResponse(order))
+}
+
+func (h *Cart) writeCartView(w http.ResponseWriter, customerID, cartID int64) {
+	view, err := h.service.View(customerID, cartID)
+	if err != nil {
+		writeCartError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, newCartResponse(view))
+}
+
+func requireDevCustomer(w http.ResponseWriter, r *http.Request) (int64, bool) {
+	customerID, err := devCustomerID(r)
+	if err != nil {
+		http.Error(w, "development customer required", http.StatusBadRequest)
+		return 0, false
+	}
+	return customerID, true
+}
+
+func pathID(w http.ResponseWriter, r *http.Request, name string) (int64, bool) {
+	id, err := strconv.ParseInt(r.PathValue(name), 10, 64)
+	if err != nil || id <= 0 {
+		http.Error(w, "invalid id", http.StatusBadRequest)
+		return 0, false
+	}
+	return id, true
+}
+
+func writeCartError(w http.ResponseWriter, err error) {
+	var notOwned service.CartNotOwnedError
+	var missingItem service.CartItemNotFoundError
+
+	switch {
+	case errors.Is(err, repository.ErrCartNotFound), errors.As(err, &notOwned):
+		http.Error(w, "No cart with this id", http.StatusNotFound)
+	case errors.Is(err, service.ErrStoreNotFound):
+		http.Error(w, "No store with this id", http.StatusNotFound)
+	case errors.As(err, &missingItem):
+		http.Error(w, "no item with this product id", http.StatusNotFound)
+	case errors.Is(err, service.ErrInvalidQuantity):
+		http.Error(w, "quantity must be positive", http.StatusBadRequest)
+	case errors.Is(err, service.ErrProductNotInStore):
+		http.Error(w, "product is not sold by this store", http.StatusBadRequest)
+	case errors.Is(err, service.ErrEmptyCart):
+		http.Error(w, "cart is empty", http.StatusConflict)
+	default:
+		http.Error(w, "internal error", http.StatusInternalServerError)
 	}
 }

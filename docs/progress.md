@@ -2,7 +2,7 @@
 
 Track implementation against the [implementation guide](grocerygo-implementation-guide.md) and the [Stage 1 guide](grocerygo-stage-1-implementation-guide.md).
 
-**Now:** Stage 1, steps 5–6. Catalog browse works. Cart and checkout rules live in the service layer; the HTTP handlers for add and checkout only check the development customer and do not call the service yet.
+**Now:** Stage 1, step 7. Cart and checkout work over HTTP. Order status changes are next. Name search on the products endpoint is still open from step 4.
 
 Data is in memory and resets when the process restarts. Do not add PostgreSQL, Redis, Kafka, Docker, real login, or real payment and delivery until their stages.
 
@@ -13,15 +13,15 @@ Data is in memory and resets when the process restarts. Do not add PostgreSQL, R
 - [x] **3. Sample stores and products.** Two active stores, one inactive store, store-specific cent prices, and one product with zero stock.
 - [x] **4. Browse.** `GET /stores`, `GET /stores/{id}`, and `GET /stores/{id}/products` return the current price and availability. Inactive stores stay out of the list.
   - [ ] Name search on the products endpoint. The catalog service already filters by name; the handler always passes an empty string.
-- [ ] **5. In-memory cart.** One cart per development customer and store. View it, add a product, change quantity, and remove a line. Reject non-positive quantities and products from another store.
-  - [x] Domain, in-memory repository, and service: get, add, set quantity, remove.
-  - [ ] `POST` to create or open the active cart.
-  - [ ] `GET` the cart.
-  - [ ] Wire `POST /carts/{id}/items` to `AddItem`.
-  - [ ] Set quantity and remove item endpoints.
-- [ ] **6. Checkout.** Turn the cart into an order. Reject an empty cart. Copy name, unit, quantity, and price so a later catalog change does not rewrite the order. Total comes from those copied prices.
+- [x] **5. In-memory cart.** One cart per development customer and store. View it, add a product, change quantity, and remove a line. Reject non-positive quantities and products from another store.
+  - [x] Domain, in-memory repository, and service: open, get, view with current prices, add, set quantity, remove.
+  - [x] `POST` to create or open the active cart.
+  - [x] `GET` the cart.
+  - [x] Wire `POST /carts/{id}/items` to `AddItem`.
+  - [x] Set quantity and remove item endpoints.
+- [x] **6. Checkout.** Turn the cart into an order. Reject an empty cart. Copy name, unit, quantity, and price so a later catalog change does not rewrite the order. Total comes from those copied prices.
   - [x] Service checkout and order snapshot.
-  - [ ] Wire `POST /carts/{id}/checkout` to `Checkout`.
+  - [x] Wire `POST /carts/{id}/checkout` to `Checkout`.
 - [ ] **7. Order status changes.** Start at `PLACED`. One function allows only legal moves, including `CANCELLED` and `PAYMENT_FAILED`. Record who changed the status when known. `DELIVERED` cannot go back to `READY_FOR_DELIVERY`.
 - [ ] **8. Store employee starts processing.** Sample employee, own store only, and only while the order is `PLACED`.
 - [ ] **9. Fulfill from stock.** Fulfill up to available quantity, record the shortfall, deduct stock once, and recalculate the total from fulfilled quantities. A mutex covers the update so two requests cannot spend the same stock.
@@ -32,8 +32,8 @@ Data is in memory and resets when the process restarts. Do not add PostgreSQL, R
 
 ### Stage 1 is done when
 
-- [ ] The server starts locally and `/healthz` succeeds.
-- [ ] A customer can browse, fill a cart, and check out.
+- [x] The server starts locally and `/healthz` succeeds.
+- [x] A customer can browse, fill a cart, and check out.
 - [ ] A store employee can fulfill all or part of an order without negative stock or product substitution.
 - [ ] Payment success and failure can both be shown.
 - [ ] An operator can advance delivery to `DELIVERED`.

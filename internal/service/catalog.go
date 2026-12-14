@@ -38,12 +38,28 @@ func (s *Catalog) ActiveStores() []domain.Store {
 	return activeStores
 }
 
+func (s *Catalog) Product(id int64) (domain.Product, bool) {
+	return s.data.Product(id)
+}
+
 func (s *Catalog) Store(id int64) (domain.Store, error) {
 	store, ok := s.data.Store(id)
 	if !ok || !store.Active {
 		return domain.Store{}, ErrStoreNotFound
 	}
 	return store, nil
+}
+
+// Offer returns the active listing for one product in one store.
+// The sequential scan is the Stage 1 lookup over the in-memory catalog.
+// A later stage replaces it with a PostgreSQL read on the store-product index.
+func (s *Catalog) Offer(storeID, productID int64) (domain.StoreOffer, bool) {
+	for _, offer := range s.data.OffersByStore(storeID) {
+		if offer.ProductID == productID && offer.Active {
+			return offer, true
+		}
+	}
+	return domain.StoreOffer{}, false
 }
 
 func (s *Catalog) StoreProducts(storeID int64, name string) ([]StoreProduct, error) {
