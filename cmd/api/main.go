@@ -22,6 +22,8 @@ func main() {
 	orderRepo := repository.NewOrderMemory()
 	cartService := service.NewCart(cartRepo, orderRepo, &catalog)
 	cartHandler := handler.NewCart(&cartService)
+	paymentService := service.NewPayment(repository.NewPaymentMemory(), orderRepo)
+	paymentHandler := handler.NewPayment(&paymentService)
 	handler := handler.NewCatalog(&catalog)
 
 	mux := http.NewServeMux()
@@ -33,6 +35,7 @@ func main() {
 
 	handler.Register(mux)
 	cartHandler.Register(mux)
+	paymentHandler.Register(mux)
 
 	addr := os.Getenv("HTTP_ADDR")
 	if addr == "" {

@@ -19,7 +19,7 @@ func NewCart(service *service.Cart) Cart {
 	return Cart{service: service}
 }
 
-func (h *Cart) Register(mux *http.ServeMux) {
+func (h Cart) Register(mux *http.ServeMux) {
 	mux.HandleFunc("POST /carts", h.Open)
 	mux.HandleFunc("GET /carts/{id}", h.Get)
 	mux.HandleFunc("POST /carts/{id}/items", h.AddItem)
