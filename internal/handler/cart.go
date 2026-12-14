@@ -27,6 +27,7 @@ func (h *Cart) Register(mux *http.ServeMux) {
 	mux.HandleFunc("DELETE /carts/{id}/items/{productId}", h.RemoveItem)
 	mux.HandleFunc("POST /carts/{id}/checkout", h.Checkout)
 	mux.HandleFunc("POST /orders/{id}/processing", h.StartProcessing)
+	mux.HandleFunc("POST /orders/{id}/fulfillment", h.Fulfill)
 }
 
 type openCartRequest struct {
@@ -60,11 +61,13 @@ type cartResponse struct {
 }
 
 type orderItemResponse struct {
-	ProductID  int64       `json:"productId"`
-	Name       string      `json:"name"`
-	Unit       domain.Unit `json:"unit"`
-	Quantity   int64       `json:"quantity"`
-	PriceCents int64       `json:"priceCents"`
+	ProductID           int64       `json:"productId"`
+	Name                string      `json:"name"`
+	Unit                domain.Unit `json:"unit"`
+	Quantity            int64       `json:"quantity"`
+	FulfilledQuantity   int64       `json:"fulfilledQuantity"`
+	UnfulfilledQuantity int64       `json:"unfulfilledQuantity"`
+	PriceCents          int64       `json:"priceCents"`
 }
 
 type orderStatusChangeResponse struct {
@@ -108,11 +111,13 @@ func newOrderResponse(order domain.Order) orderResponse {
 	items := make([]orderItemResponse, 0, len(order.Items))
 	for _, item := range order.Items {
 		items = append(items, orderItemResponse{
-			ProductID:  item.ProductID,
-			Name:       item.Name,
-			Unit:       item.Unit,
-			Quantity:   item.Quantity,
-			PriceCents: item.PriceCents,
+			ProductID:           item.ProductID,
+			Name:                item.Name,
+			Unit:                item.Unit,
+			Quantity:            item.Quantity,
+			FulfilledQuantity:   item.FulfilledQuantity,
+			UnfulfilledQuantity: item.UnfulfilledQuantity,
+			PriceCents:          item.PriceCents,
 		})
 	}
 	changes := make([]orderStatusChangeResponse, 0, len(order.StatusChanges))
@@ -277,6 +282,25 @@ func (h *Cart) StartProcessing(w http.ResponseWriter, r *http.Request) {
 	}
 
 	order, err := h.service.StartProcessing(employee, orderID)
+	if err != nil {
+		writeOrderError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, newOrderResponse(order))
+}
+
+// POST /orders/{id}/fulfillment
+func (h *Cart) Fulfill(w http.ResponseWriter, r *http.Request) {
+	employee, ok := requireDevEmployee(w, r)
+	if !ok {
+		return
+	}
+	orderID, ok := pathID(w, r, "id")
+	if !ok {
+		return
+	}
+
+	order, err := h.service.Fulfill(employee, orderID)
 	if err != nil {
 		writeOrderError(w, err)
 		return

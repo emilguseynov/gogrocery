@@ -138,3 +138,158 @@ func storedOrder(t *testing.T, orders *repository.OrderMemory, id int64) domain.
 	}
 	return order
 }
+
+func TestFulfillHTTP(t *testing.T) {
+	mux, orders, catalog := newFulfillMux()
+	employeeID := strconv.FormatInt(domain.DevEmployeeID, 10)
+
+	const storeID int64 = 1
+	const milkID int64 = 2
+	const requested int64 = 5
+	const inStock int64 = 3
+
+	milk, ok := catalog.Offer(storeID, milkID)
+	if !ok || milk.Quantity <= inStock {
+		t.Fatalf("milk offer: %+v", milk)
+	}
+	setupQty := milk.Quantity - inStock
+	setup := placeHTTPLine(t, mux, storeID, milkID, setupQty)
+	setupPrice := setup.Items[0].PriceCents
+	postProcessing(t, mux, "/orders/"+itoa(setup.ID)+"/processing", employeeID, http.StatusOK, "")
+	rec := postProcessing(t, mux, "/orders/"+itoa(setup.ID)+"/fulfillment", employeeID, http.StatusOK, "")
+	var setupBody fulfilledOrderResponse
+	decodeBody(t, rec, &setupBody)
+	if setupBody.Status != domain.OrderConfirmed || setupBody.TotalCents != setupQty*setupPrice || len(setupBody.Items) != 1 {
+		t.Fatalf("setup fulfill: %+v", setupBody)
+	}
+	if setupBody.Items[0].FulfilledQuantity != setupQty || setupBody.Items[0].UnfulfilledQuantity != 0 || setupBody.Items[0].Quantity != setupQty {
+		t.Fatalf("setup line: %+v", setupBody.Items[0])
+	}
+	if got, ok := catalog.Offer(storeID, milkID); !ok || got.Quantity != inStock {
+		t.Fatalf("stock left: got %+v, want %d", got, inStock)
+	}
+
+	placed := placeHTTPLine(t, mux, storeID, milkID, requested)
+	if len(placed.Items) != 1 || placed.Items[0].ProductID != milkID || placed.Items[0].Quantity != requested || placed.Items[0].PriceCents <= 0 {
+		t.Fatalf("placed: %+v", placed)
+	}
+	price := placed.Items[0].PriceCents
+	name := placed.Items[0].Name
+	postProcessing(t, mux, "/orders/"+itoa(placed.ID)+"/processing", employeeID, http.StatusOK, "")
+	rec = postProcessing(t, mux, "/orders/"+itoa(placed.ID)+"/fulfillment", employeeID, http.StatusOK, "")
+	var body fulfilledOrderResponse
+	decodeBody(t, rec, &body)
+	if body.ID != placed.ID || body.StoreID != storeID || body.Status != domain.OrderConfirmed || body.TotalCents != inStock*price {
+		t.Fatalf("response: %+v", body)
+	}
+	if len(body.Items) != 1 {
+		t.Fatalf("response items: %+v", body.Items)
+	}
+	item := body.Items[0]
+	if item.ProductID != milkID || item.Name != name || item.Quantity != requested || item.PriceCents != price || item.FulfilledQuantity != inStock || item.UnfulfilledQuantity != requested-inStock {
+		t.Fatalf("response line: %+v", item)
+	}
+	if len(body.StatusChanges) != 3 {
+		t.Fatalf("response history: %+v", body.StatusChanges)
+	}
+	last := body.StatusChanges[2]
+	if last.From != domain.OrderStoreProcessing || last.To != domain.OrderConfirmed || last.Actor != employeeID {
+		t.Fatalf("response last change: %+v", last)
+	}
+	if got, ok := catalog.Offer(storeID, milkID); !ok || got.Quantity != 0 {
+		t.Fatalf("milk stock: got %+v", got)
+	}
+	stored := storedOrder(t, orders, placed.ID)
+	if stored.Status != domain.OrderConfirmed || stored.TotalCents != inStock*price || len(stored.StatusChanges) != 3 || len(stored.Items) != 1 {
+		t.Fatalf("stored: %+v", stored)
+	}
+	if stored.Items[0].ProductID != milkID || stored.Items[0].Quantity != requested || stored.Items[0].PriceCents != price || stored.StatusChanges[2].Actor != employeeID {
+		t.Fatalf("stored line: %+v", stored)
+	}
+
+	// A repeated request must leave the fulfilled order and the empty stock alone.
+	again := postEmployee(t, mux, "/orders/"+itoa(placed.ID)+"/fulfillment", employeeID)
+	if again.Code != http.StatusOK && again.Code != http.StatusConflict {
+		t.Fatalf("repeat: got %d %q", again.Code, again.Body.String())
+	}
+	if again.Code == http.StatusOK {
+		var repeated fulfilledOrderResponse
+		decodeBody(t, again, &repeated)
+		if repeated.Status != domain.OrderConfirmed || repeated.TotalCents != inStock*price || len(repeated.Items) != 1 {
+			t.Fatalf("repeat response: %+v", repeated)
+		}
+		line := repeated.Items[0]
+		if line.ProductID != milkID || line.Quantity != requested || line.FulfilledQuantity != inStock || line.UnfulfilledQuantity != requested-inStock || line.PriceCents != price {
+			t.Fatalf("repeat line: %+v", line)
+		}
+	}
+	if got, ok := catalog.Offer(storeID, milkID); !ok || got.Quantity != 0 {
+		t.Fatalf("repeat stock: got %+v", got)
+	}
+	stored = storedOrder(t, orders, placed.ID)
+	if stored.Status != domain.OrderConfirmed || stored.TotalCents != inStock*price || len(stored.StatusChanges) != 3 || stored.Items[0].Quantity != requested {
+		t.Fatalf("repeat stored: %+v", stored)
+	}
+
+	miss := postEmployee(t, mux, "/orders/"+itoa(placed.ID)+"/fulfillment", "")
+	if miss.Code != http.StatusBadRequest || miss.Body.String() != "development employee required\n" {
+		t.Fatalf("missing employee: got %d %q", miss.Code, miss.Body.String())
+	}
+	if got, ok := catalog.Offer(storeID, milkID); !ok || got.Quantity != 0 {
+		t.Fatalf("stock after missing employee: got %+v", got)
+	}
+}
+
+type fulfilledOrderResponse struct {
+	ID            int64                   `json:"id"`
+	StoreID       int64                   `json:"storeId"`
+	Status        domain.OrderStatus      `json:"status"`
+	TotalCents    int64                   `json:"totalCents"`
+	Items         []fulfilledItemResponse `json:"items"`
+	StatusChanges []statusChangeBody      `json:"statusChanges"`
+}
+
+type fulfilledItemResponse struct {
+	ProductID           int64  `json:"productId"`
+	Name                string `json:"name"`
+	Quantity            int64  `json:"quantity"`
+	FulfilledQuantity   int64  `json:"fulfilledQuantity"`
+	UnfulfilledQuantity int64  `json:"unfulfilledQuantity"`
+	PriceCents          int64  `json:"priceCents"`
+}
+
+func placeHTTPLine(t *testing.T, mux *http.ServeMux, storeID, productID, quantity int64) orderResponse {
+	t.Helper()
+	opened := doJSON(t, mux, http.MethodPost, "/carts", `{"storeId":`+itoa(storeID)+`}`, http.StatusOK)
+	var cart cartResponse
+	decodeBody(t, opened, &cart)
+	doJSON(t, mux, http.MethodPost, "/carts/"+itoa(cart.ID)+"/items", `{"productId":`+itoa(productID)+`,"quantity":`+itoa(quantity)+`}`, http.StatusOK)
+	checked := doJSON(t, mux, http.MethodPost, "/carts/"+itoa(cart.ID)+"/checkout", "", http.StatusCreated)
+	var order orderResponse
+	decodeBody(t, checked, &order)
+	if order.Status != domain.OrderPlaced || order.StoreID != storeID {
+		t.Fatalf("placed: %+v", order)
+	}
+	return order
+}
+
+func newFulfillMux() (*http.ServeMux, *repository.OrderMemory, *service.Catalog) {
+	catalog := service.NewCatalog(repository.NewSampleCatalog())
+	orders := repository.NewOrderMemory()
+	cartService := service.NewCart(repository.NewCartMemory(), orders, &catalog)
+	h := NewCart(&cartService)
+	mux := http.NewServeMux()
+	h.Register(mux)
+	return mux, orders, &catalog
+}
+
+func postEmployee(t *testing.T, mux *http.ServeMux, path, employeeID string) *httptest.ResponseRecorder {
+	t.Helper()
+	req := httptest.NewRequest(http.MethodPost, path, nil)
+	if employeeID != "" {
+		req.Header.Set(devEmployeeHeader, employeeID)
+	}
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, req)
+	return rec
+}

@@ -3,6 +3,7 @@ package service
 import (
 	"errors"
 	"strconv"
+	"sync"
 
 	"gogrocery/internal/domain"
 	"gogrocery/internal/repository"
@@ -13,6 +14,7 @@ var (
 	ErrProductNotInStore = errors.New("product is not sold by this store")
 	ErrEmptyCart         = errors.New("cart is empty")
 	ErrOrderNotAtStore   = errors.New("order is not at this store")
+	ErrInsufficientStock = errors.New("insufficient stock")
 )
 
 // CartNotOwnedError means the cart exists but belongs to another customer.
@@ -56,6 +58,8 @@ type CartView struct {
 
 // Cart is the cart and checkout use cases.
 type Cart struct {
+	// mu covers fulfillment so two requests cannot spend the same stock.
+	mu      sync.Mutex
 	carts   repository.CartRepository
 	orders  repository.OrderRepository
 	catalog *Catalog
@@ -287,6 +291,64 @@ func (s *Cart) StartProcessing(employee domain.DevEmployee, orderID int64) (doma
 		return domain.Order{}, err
 	}
 	return order, nil
+}
+
+// Fulfill fills each requested line up to the stock on hand, records the
+// shortfall, and deducts that stock once. The total becomes fulfilled
+// quantity times the copied price. A STORE_PROCESSING order moves to
+// CONFIRMED with the employee id as the actor. A later call does not deduct again.
+func (s *Cart) Fulfill(employee domain.DevEmployee, orderID int64) (domain.Order, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	order, err := s.orders.OrderByID(orderID)
+	if err != nil {
+		return domain.Order{}, err
+	}
+	if order.StoreID != employee.StoreID {
+		return domain.Order{}, ErrOrderNotAtStore
+	}
+	if order.Status != domain.OrderStoreProcessing {
+		return domain.Order{}, domain.ErrStatusChangeNotAllowed
+	}
+
+	items := make([]domain.OrderItem, len(order.Items))
+	copy(items, order.Items)
+	var total int64
+	for i := range items {
+		item := &items[i]
+		fulfilled := availableFulfillment(s.catalog, order.StoreID, item.ProductID, item.Quantity)
+		if fulfilled > 0 && !s.catalog.Deduct(order.StoreID, item.ProductID, fulfilled) {
+			return domain.Order{}, ErrInsufficientStock
+		}
+		item.FulfilledQuantity = fulfilled
+		item.UnfulfilledQuantity = item.Quantity - fulfilled
+		total += fulfilled * item.PriceCents
+	}
+	order.Items = items
+	order.TotalCents = total
+	if err := order.ChangeStatus(domain.OrderConfirmed, strconv.FormatInt(employee.ID, 10)); err != nil {
+		return domain.Order{}, err
+	}
+	if err := s.orders.Save(order); err != nil {
+		return domain.Order{}, err
+	}
+	return order, nil
+}
+
+// availableFulfillment is how many requested units current stock can supply.
+func availableFulfillment(catalog *Catalog, storeID, productID, requested int64) int64 {
+	if requested <= 0 {
+		return 0
+	}
+	offer, ok := catalog.Offer(storeID, productID)
+	if !ok || offer.Quantity <= 0 {
+		return 0
+	}
+	if requested < offer.Quantity {
+		return requested
+	}
+	return offer.Quantity
 }
 
 func (s *Cart) save(cart domain.Cart) (domain.Cart, error) {

@@ -62,6 +62,19 @@ func (s *Catalog) Offer(storeID, productID int64) (domain.StoreOffer, bool) {
 	return domain.StoreOffer{}, false
 }
 
+// Deduct removes quantity from one offer. The new stock is visible on Offer.
+// It returns false when the offer is missing or the stock is short.
+func (s *Catalog) Deduct(storeID, productID, quantity int64) bool {
+	if quantity <= 0 {
+		return false
+	}
+	offer, ok := s.Offer(storeID, productID)
+	if !ok || offer.Quantity < quantity {
+		return false
+	}
+	return s.data.SetOfferQuantity(storeID, productID, offer.Quantity-quantity)
+}
+
 func (s *Catalog) StoreProducts(storeID int64, name string) ([]StoreProduct, error) {
 	if _, err := s.Store(storeID); err != nil {
 		return nil, err

@@ -3,6 +3,7 @@ package service
 import (
 	"errors"
 	"strconv"
+	"sync"
 	"testing"
 
 	"gogrocery/internal/domain"
@@ -111,6 +112,322 @@ func placeOrder(t *testing.T, svc Cart, storeID int64) domain.Order {
 		t.Fatalf("placed: %+v", order)
 	}
 	return order
+}
+
+func TestFulfillFromStock(t *testing.T) {
+	catalog := NewCatalog(repository.NewSampleCatalog())
+	orders := repository.NewOrderMemory()
+	svc := NewCart(repository.NewCartMemory(), orders, &catalog)
+	employee := domain.SampleDevEmployee()
+
+	// Downtown Market is the sample employee's store.
+	// Milk has stock; eggs are the product with none.
+	const storeID int64 = 1
+	const milkID int64 = 2
+	const eggsID int64 = 3
+	const requested int64 = 5
+	const inStock int64 = 3
+
+	milk, ok := catalog.Offer(storeID, milkID)
+	if !ok || milk.Quantity <= inStock {
+		t.Fatalf("milk offer: %+v", milk)
+	}
+	eggs, ok := catalog.Offer(storeID, eggsID)
+	if !ok || eggs.Quantity != 0 {
+		t.Fatalf("eggs offer: %+v", eggs)
+	}
+
+	// Fulfill every milk unit except three. The next order then asks for five.
+	setupQty := milk.Quantity - inStock
+	setup := startProcessing(t, &svc, employee, storeID, domain.CartItem{ProductID: milkID, Quantity: setupQty})
+	setupPrice := orderItem(t, setup, milkID).PriceCents
+	done, err := svc.Fulfill(employee, setup.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertConfirmed(t, done, employee)
+	setupLine := orderItem(t, done, milkID)
+	if setupLine.Quantity != setupQty || setupLine.FulfilledQuantity != setupQty || setupLine.UnfulfilledQuantity != 0 || setupLine.PriceCents != setupPrice || setupLine.ProductID != milkID {
+		t.Fatalf("full line: %+v", setupLine)
+	}
+	if done.TotalCents != setupQty*setupPrice {
+		t.Fatalf("full total: got %d, want %d", done.TotalCents, setupQty*setupPrice)
+	}
+	if got, ok := catalog.Offer(storeID, milkID); !ok || got.Quantity != inStock {
+		t.Fatalf("stock left: got %+v, want %d", got, inStock)
+	}
+
+	placed := checkOutItems(t, &svc, storeID,
+		domain.CartItem{ProductID: milkID, Quantity: requested},
+		domain.CartItem{ProductID: eggsID, Quantity: requested},
+	)
+	milkPlaced := orderItem(t, placed, milkID)
+	eggsPlaced := orderItem(t, placed, eggsID)
+	if milkPlaced.Quantity != requested || eggsPlaced.Quantity != requested || milkPlaced.PriceCents <= 0 || eggsPlaced.PriceCents <= 0 {
+		t.Fatalf("placed lines: milk %+v eggs %+v", milkPlaced, eggsPlaced)
+	}
+	if _, err := svc.StartProcessing(employee, placed.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	partial, err := svc.Fulfill(employee, placed.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertConfirmed(t, partial, employee)
+	if len(partial.Items) != 2 {
+		t.Fatalf("items: %+v", partial.Items)
+	}
+	milkLine := orderItem(t, partial, milkID)
+	eggsLine := orderItem(t, partial, eggsID)
+	assertSameProduct(t, milkLine, milkPlaced)
+	assertSameProduct(t, eggsLine, eggsPlaced)
+	if milkLine.FulfilledQuantity != inStock || milkLine.UnfulfilledQuantity != requested-inStock {
+		t.Fatalf("milk quantities: %+v", milkLine)
+	}
+	if eggsLine.FulfilledQuantity != 0 || eggsLine.UnfulfilledQuantity != requested {
+		t.Fatalf("eggs quantities: %+v", eggsLine)
+	}
+	wantTotal := inStock * milkPlaced.PriceCents
+	if partial.TotalCents != wantTotal {
+		t.Fatalf("total: got %d, want %d", partial.TotalCents, wantTotal)
+	}
+	if got, ok := catalog.Offer(storeID, milkID); !ok || got.Quantity != 0 {
+		t.Fatalf("milk stock: got %+v", got)
+	}
+	if got, ok := catalog.Offer(storeID, eggsID); !ok || got.Quantity != 0 {
+		t.Fatalf("eggs stock: got %+v", got)
+	}
+
+	stored, err := orders.OrderByID(partial.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertConfirmed(t, stored, employee)
+	if stored.TotalCents != wantTotal || orderItem(t, stored, milkID).FulfilledQuantity != inStock {
+		t.Fatalf("stored: %+v", stored)
+	}
+
+	// A second call may no-op or reject. It must not spend the three units again.
+	_, _ = svc.Fulfill(employee, partial.ID)
+	stored, err = orders.OrderByID(partial.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertConfirmed(t, stored, employee)
+	milkLine = orderItem(t, stored, milkID)
+	eggsLine = orderItem(t, stored, eggsID)
+	assertSameProduct(t, milkLine, milkPlaced)
+	assertSameProduct(t, eggsLine, eggsPlaced)
+	if stored.TotalCents != wantTotal || milkLine.FulfilledQuantity != inStock || milkLine.UnfulfilledQuantity != requested-inStock {
+		t.Fatalf("repeat milk: total %d line %+v", stored.TotalCents, milkLine)
+	}
+	if eggsLine.FulfilledQuantity != 0 || eggsLine.UnfulfilledQuantity != requested {
+		t.Fatalf("repeat eggs: %+v", eggsLine)
+	}
+	if got, ok := catalog.Offer(storeID, milkID); !ok || got.Quantity != 0 {
+		t.Fatalf("repeat milk stock: got %+v", got)
+	}
+	if got, ok := catalog.Offer(storeID, eggsID); !ok || got.Quantity != 0 {
+		t.Fatalf("repeat eggs stock: got %+v", got)
+	}
+}
+
+func TestFulfillConcurrentStock(t *testing.T) {
+	employee := domain.SampleDevEmployee()
+	const storeID int64 = 1
+	const milkID int64 = 2
+	const rounds = 32
+
+	for round := 0; round < rounds; round++ {
+		catalog := NewCatalog(repository.NewSampleCatalog())
+		orders := repository.NewOrderMemory()
+		svc := NewCart(repository.NewCartMemory(), orders, &catalog)
+		milk, ok := catalog.Offer(storeID, milkID)
+		if !ok || milk.Quantity <= 0 {
+			t.Fatalf("milk offer: %+v", milk)
+		}
+		initial := milk.Quantity
+		first := startProcessing(t, &svc, employee, storeID, domain.CartItem{ProductID: milkID, Quantity: initial})
+		second := startProcessing(t, &svc, employee, storeID, domain.CartItem{ProductID: milkID, Quantity: initial})
+		price := orderItem(t, first, milkID).PriceCents
+
+		// Both calls run together and can see the same stock.
+		start := make(chan struct{})
+		var wg sync.WaitGroup
+		errc := make(chan error, 2)
+		wg.Add(2)
+		for _, id := range []int64{first.ID, second.ID} {
+			go func(id int64) {
+				defer wg.Done()
+				<-start
+				_, err := svc.Fulfill(employee, id)
+				errc <- err
+			}(id)
+		}
+		close(start)
+		wg.Wait()
+		close(errc)
+		for err := range errc {
+			if err != nil {
+				t.Fatalf("round %d: %v", round, err)
+			}
+		}
+
+		got, ok := catalog.Offer(storeID, milkID)
+		if !ok || got.Quantity != 0 {
+			t.Fatalf("round %d stock: got %+v", round, got)
+		}
+		var spent int64
+		for _, id := range []int64{first.ID, second.ID} {
+			order, err := orders.OrderByID(id)
+			if err != nil {
+				t.Fatal(err)
+			}
+			assertConfirmed(t, order, employee)
+			line := orderItem(t, order, milkID)
+			if line.Quantity != initial || line.PriceCents != price || line.ProductID != milkID || line.Name != orderItem(t, first, milkID).Name {
+				t.Fatalf("round %d snapshot: %+v", round, line)
+			}
+			if line.FulfilledQuantity < 0 || line.FulfilledQuantity > initial || line.UnfulfilledQuantity != initial-line.FulfilledQuantity {
+				t.Fatalf("round %d quantities: %+v", round, line)
+			}
+			if len(order.Items) != 1 || order.TotalCents != line.FulfilledQuantity*price {
+				t.Fatalf("round %d total: got %d line %+v", round, order.TotalCents, line)
+			}
+			spent += line.FulfilledQuantity
+		}
+		if spent != initial {
+			t.Fatalf("round %d fulfilled %d from stock %d", round, spent, initial)
+		}
+	}
+}
+
+func TestFulfillRepeatUnderRace(t *testing.T) {
+	employee := domain.SampleDevEmployee()
+	const storeID int64 = 1
+	const milkID int64 = 2
+	const requested int64 = 5
+	const rounds = 32
+
+	for round := 0; round < rounds; round++ {
+		catalog := NewCatalog(repository.NewSampleCatalog())
+		orders := repository.NewOrderMemory()
+		svc := NewCart(repository.NewCartMemory(), orders, &catalog)
+		milk, ok := catalog.Offer(storeID, milkID)
+		if !ok || milk.Quantity <= requested {
+			t.Fatalf("milk offer: %+v", milk)
+		}
+		order := startProcessing(t, &svc, employee, storeID, domain.CartItem{ProductID: milkID, Quantity: requested})
+		price := orderItem(t, order, milkID).PriceCents
+		name := orderItem(t, order, milkID).Name
+
+		start := make(chan struct{})
+		var wg sync.WaitGroup
+		wg.Add(2)
+		for i := 0; i < 2; i++ {
+			go func() {
+				defer wg.Done()
+				<-start
+				// The loser may no-op or reject. Neither call may deduct twice.
+				_, _ = svc.Fulfill(employee, order.ID)
+			}()
+		}
+		close(start)
+		wg.Wait()
+
+		stored, err := orders.OrderByID(order.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		assertConfirmed(t, stored, employee)
+		line := orderItem(t, stored, milkID)
+		if line.ProductID != milkID || line.Name != name || line.Quantity != requested || line.PriceCents != price || line.FulfilledQuantity != requested || line.UnfulfilledQuantity != 0 {
+			t.Fatalf("round %d line: %+v", round, line)
+		}
+		if len(stored.Items) != 1 || stored.TotalCents != requested*price {
+			t.Fatalf("round %d total: got %d", round, stored.TotalCents)
+		}
+		if got, ok := catalog.Offer(storeID, milkID); !ok || got.Quantity != milk.Quantity-requested {
+			t.Fatalf("round %d stock: got %+v, want %d", round, got, milk.Quantity-requested)
+		}
+	}
+}
+
+func startProcessing(t *testing.T, svc *Cart, employee domain.DevEmployee, storeID int64, items ...domain.CartItem) domain.Order {
+	t.Helper()
+	order := checkOutItems(t, svc, storeID, items...)
+	started, err := svc.StartProcessing(employee, order.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if started.Status != domain.OrderStoreProcessing {
+		t.Fatalf("processing: %+v", started)
+	}
+	return started
+}
+
+func checkOutItems(t *testing.T, svc *Cart, storeID int64, items ...domain.CartItem) domain.Order {
+	t.Helper()
+	cart, err := svc.Open(domain.DevCustomerID, storeID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, item := range items {
+		if _, err := svc.AddItem(domain.DevCustomerID, cart.ID, item.ProductID, item.Quantity); err != nil {
+			t.Fatal(err)
+		}
+	}
+	order, err := svc.Checkout(domain.DevCustomerID, cart.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if order.Status != domain.OrderPlaced || order.StoreID != storeID || len(order.Items) != len(items) {
+		t.Fatalf("placed: %+v", order)
+	}
+	return order
+}
+
+func orderItem(t *testing.T, order domain.Order, productID int64) domain.OrderItem {
+	t.Helper()
+	for _, item := range order.Items {
+		if item.ProductID == productID {
+			return item
+		}
+	}
+	t.Fatalf("order %d missing product %d: %+v", order.ID, productID, order.Items)
+	return domain.OrderItem{}
+}
+
+func assertSameProduct(t *testing.T, got, placed domain.OrderItem) {
+	t.Helper()
+	if got.ProductID != placed.ProductID || got.Name != placed.Name || got.Unit != placed.Unit || got.Quantity != placed.Quantity || got.PriceCents != placed.PriceCents {
+		t.Fatalf("item snapshot: got %+v, placed %+v", got, placed)
+	}
+}
+
+func assertConfirmed(t *testing.T, order domain.Order, employee domain.DevEmployee) {
+	t.Helper()
+	actor := strconv.FormatInt(employee.ID, 10)
+	customer := strconv.FormatInt(domain.DevCustomerID, 10)
+	if order.Status != domain.OrderConfirmed {
+		t.Fatalf("status: got %s", order.Status)
+	}
+	if len(order.StatusChanges) != 3 {
+		t.Fatalf("history: %+v", order.StatusChanges)
+	}
+	placed := order.StatusChanges[0]
+	started := order.StatusChanges[1]
+	confirmed := order.StatusChanges[2]
+	if placed.To != domain.OrderPlaced || placed.Actor != customer {
+		t.Fatalf("placed change: %+v", placed)
+	}
+	if started.From != domain.OrderPlaced || started.To != domain.OrderStoreProcessing || started.Actor != actor {
+		t.Fatalf("processing change: %+v", started)
+	}
+	if confirmed.From != domain.OrderStoreProcessing || confirmed.To != domain.OrderConfirmed || confirmed.Actor != actor {
+		t.Fatalf("confirmed change: %+v", confirmed)
+	}
 }
 
 func assertStartedBy(t *testing.T, order domain.Order, employee domain.DevEmployee) {

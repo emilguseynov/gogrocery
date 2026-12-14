@@ -1,10 +1,15 @@
 package repository
 
-import "gogrocery/internal/domain"
+import (
+	"sync"
+
+	"gogrocery/internal/domain"
+)
 
 // SampleCatalog is the in-memory catalog used in local development.
 // Restarting the server clears it.
 type SampleCatalog struct {
+	mu         sync.Mutex
 	stores     []domain.Store
 	categories []domain.Category
 	products   []domain.Product
@@ -70,6 +75,9 @@ func (c *SampleCatalog) Category(id int64) (domain.Category, bool) {
 }
 
 func (c *SampleCatalog) OffersByStore(storeID int64) []domain.StoreOffer {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
 	offers := make([]domain.StoreOffer, 0)
 	for _, offer := range c.offers {
 		if offer.StoreID == storeID {
@@ -77,4 +85,19 @@ func (c *SampleCatalog) OffersByStore(storeID int64) []domain.StoreOffer {
 		}
 	}
 	return offers
+}
+
+// SetOfferQuantity sets the current stock for one store product.
+// It returns false when that offer does not exist.
+func (c *SampleCatalog) SetOfferQuantity(storeID, productID, quantity int64) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	for i := range c.offers {
+		if c.offers[i].StoreID == storeID && c.offers[i].ProductID == productID {
+			c.offers[i].Quantity = quantity
+			return true
+		}
+	}
+	return false
 }
