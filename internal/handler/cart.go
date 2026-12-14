@@ -26,6 +26,7 @@ func (h *Cart) Register(mux *http.ServeMux) {
 	mux.HandleFunc("PUT /carts/{id}/items/{productId}", h.SetQuantity)
 	mux.HandleFunc("DELETE /carts/{id}/items/{productId}", h.RemoveItem)
 	mux.HandleFunc("POST /carts/{id}/checkout", h.Checkout)
+	mux.HandleFunc("POST /orders/{id}/processing", h.StartProcessing)
 }
 
 type openCartRequest struct {
@@ -264,6 +265,25 @@ func (h *Cart) Checkout(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusCreated, newOrderResponse(order))
 }
 
+// POST /orders/{id}/processing
+func (h *Cart) StartProcessing(w http.ResponseWriter, r *http.Request) {
+	employee, ok := requireDevEmployee(w, r)
+	if !ok {
+		return
+	}
+	orderID, ok := pathID(w, r, "id")
+	if !ok {
+		return
+	}
+
+	order, err := h.service.StartProcessing(employee, orderID)
+	if err != nil {
+		writeOrderError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, newOrderResponse(order))
+}
+
 func (h *Cart) writeCartView(w http.ResponseWriter, customerID, cartID int64) {
 	view, err := h.service.View(customerID, cartID)
 	if err != nil {
@@ -271,6 +291,21 @@ func (h *Cart) writeCartView(w http.ResponseWriter, customerID, cartID int64) {
 		return
 	}
 	writeJSON(w, http.StatusOK, newCartResponse(view))
+}
+
+// devEmployeeHeader supplies the stage-1 store employee id.
+// It is a development-only mechanism and is not authentication.
+const devEmployeeHeader = "X-Dev-Employee-Id"
+
+func requireDevEmployee(w http.ResponseWriter, r *http.Request) (domain.DevEmployee, bool) {
+	raw := r.Header.Get(devEmployeeHeader)
+	id, err := strconv.ParseInt(raw, 10, 64)
+	employee := domain.SampleDevEmployee()
+	if err != nil || id != employee.ID {
+		http.Error(w, "development employee required", http.StatusBadRequest)
+		return domain.DevEmployee{}, false
+	}
+	return employee, true
 }
 
 func requireDevCustomer(w http.ResponseWriter, r *http.Request) (int64, bool) {
@@ -308,6 +343,17 @@ func writeCartError(w http.ResponseWriter, err error) {
 		http.Error(w, "product is not sold by this store", http.StatusBadRequest)
 	case errors.Is(err, service.ErrEmptyCart):
 		http.Error(w, "cart is empty", http.StatusConflict)
+	default:
+		http.Error(w, "internal error", http.StatusInternalServerError)
+	}
+}
+
+func writeOrderError(w http.ResponseWriter, err error) {
+	switch {
+	case errors.Is(err, repository.ErrOrderNotFound), errors.Is(err, service.ErrOrderNotAtStore):
+		http.Error(w, "No order with this id", http.StatusNotFound)
+	case errors.Is(err, domain.ErrStatusChangeNotAllowed):
+		http.Error(w, "order is not placed", http.StatusConflict)
 	default:
 		http.Error(w, "internal error", http.StatusInternalServerError)
 	}

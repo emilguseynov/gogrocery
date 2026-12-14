@@ -12,6 +12,7 @@ var (
 	ErrInvalidQuantity   = errors.New("quantity must be positive")
 	ErrProductNotInStore = errors.New("product is not sold by this store")
 	ErrEmptyCart         = errors.New("cart is empty")
+	ErrOrderNotAtStore   = errors.New("order is not at this store")
 )
 
 // CartNotOwnedError means the cart exists but belongs to another customer.
@@ -262,6 +263,27 @@ func (s *Cart) orderFromCart(cart domain.Cart) (domain.Order, error) {
 	// The first status is recorded through ChangeStatus so checkout stores
 	// one history row, from empty to PLACED, attributed to the customer.
 	if err := order.ChangeStatus(domain.OrderPlaced, strconv.FormatInt(cart.CustomerID, 10)); err != nil {
+		return domain.Order{}, err
+	}
+	return order, nil
+}
+
+// StartProcessing moves a PLACED order at the employee's store to STORE_PROCESSING.
+// The employee id is recorded as the actor. A different store and any later status
+// are rejected without writing the order.
+func (s *Cart) StartProcessing(employee domain.DevEmployee, orderID int64) (domain.Order, error) {
+	order, err := s.orders.OrderByID(orderID)
+	if err != nil {
+		return domain.Order{}, err
+	}
+	if order.StoreID != employee.StoreID {
+		return domain.Order{}, ErrOrderNotAtStore
+	}
+	actor := strconv.FormatInt(employee.ID, 10)
+	if err := order.ChangeStatus(domain.OrderStoreProcessing, actor); err != nil {
+		return domain.Order{}, err
+	}
+	if err := s.orders.Save(order); err != nil {
 		return domain.Order{}, err
 	}
 	return order, nil

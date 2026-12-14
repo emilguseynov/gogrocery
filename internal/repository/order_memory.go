@@ -27,6 +27,17 @@ func (r *OrderMemory) Create(order domain.Order) (domain.Order, error) {
 	return order, nil
 }
 
+func (r *OrderMemory) Save(order domain.Order) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	if _, ok := r.orders[order.ID]; !ok {
+		return ErrOrderNotFound
+	}
+	r.orders[order.ID] = order
+	return nil
+}
+
 func (r *OrderMemory) OrderByID(id int64) (domain.Order, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
