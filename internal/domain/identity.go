@@ -29,3 +29,18 @@ const DevEmployeeID int64 = 2
 func SampleDevEmployee() DevEmployee {
 	return DevEmployee{ID: DevEmployeeID, Name: "dev-employee", StoreID: 1}
 }
+
+// DevOperator is the fixed delivery operator used by the local stage-1 API.
+// It is a development stand-in and is not authentication.
+type DevOperator struct {
+	ID   int64
+	Name string
+}
+
+// DevOperatorID is the only operator id the local API accepts.
+// It is distinct from the development customer and employee ids.
+const DevOperatorID int64 = 3
+
+func SampleDevOperator() DevOperator {
+	return DevOperator{ID: DevOperatorID, Name: "dev-operator"}
+}

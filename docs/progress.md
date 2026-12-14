@@ -2,7 +2,7 @@
 
 Track implementation against the [implementation guide](grocerygo-implementation-guide.md) and the [Stage 1 guide](grocerygo-stage-1-implementation-guide.md).
 
-**Now:** Stage 1, step 11. Simulated payment can succeed or fail, and a refund cannot exceed the captured amount. Delivery status is next.
+**Now:** Stage 1, step 12. The operator can move a paid order to `OUT_FOR_DELIVERY` and then `DELIVERED`. Consistent HTTP errors are next.
 
 Data is in memory and resets when the process restarts. Do not add PostgreSQL, Redis, Kafka, Docker, real login, or real payment and delivery until their stages.
 
@@ -26,7 +26,7 @@ Data is in memory and resets when the process restarts. Do not add PostgreSQL, R
 - [x] **8. Store employee starts processing.** Sample employee, own store only, and only while the order is `PLACED`.
 - [x] **9. Fulfill from stock.** Fulfill up to available quantity, record the shortfall, deduct stock once, and recalculate the total from fulfilled quantities. A mutex covers the update so two requests cannot spend the same stock.
 - [x] **10. Simulated payment.** Success and failure are selectable. Payment status stays separate from order status. Capture and refund records reject a refund above the captured amount.
-- [ ] **11. Delivery status.** Sample operator. Delivery starts only after fulfillment and payment. Each change is recorded. A delivered order stays delivered.
+- [x] **11. Delivery status.** Sample operator. Delivery starts only after fulfillment and payment. Each change is recorded. A delivered order stays delivered.
 - [ ] **12. Consistent HTTP errors.** JSON with a short code and message. `400` invalid input, `404` missing record, `409` conflict. No internal error details.
 - [ ] **13. Run instructions and API examples.** How to start, sample IDs, development identities, and the full flow. State that data resets on restart.
 
@@ -36,7 +36,7 @@ Data is in memory and resets when the process restarts. Do not add PostgreSQL, R
 - [x] A customer can browse, fill a cart, and check out.
 - [x] A store employee can fulfill all or part of an order without negative stock or product substitution.
 - [x] Payment success and failure can both be shown.
-- [ ] An operator can advance delivery to `DELIVERED`.
+- [x] An operator can advance delivery to `DELIVERED`.
 - [ ] Invalid requests return errors and do not leave data half changed.
 - [ ] The run instructions show the whole flow and say that data is temporary.
 
