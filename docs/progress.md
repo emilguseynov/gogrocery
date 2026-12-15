@@ -2,7 +2,7 @@
 
 Track implementation against the [implementation guide](grocerygo-implementation-guide.md) and the [Stage 1 guide](grocerygo-stage-1-implementation-guide.md).
 
-**Now:** Stage 1, step 12. The operator can move a paid order to `OUT_FOR_DELIVERY` and then `DELIVERED`. Consistent HTTP errors are next.
+**Now:** Stage 2, step 9. Stage 1 is done: errors are JSON, invalid requests change nothing, and the README shows the full flow. Schema and migrations are next.
 
 Data is in memory and resets when the process restarts. Do not add PostgreSQL, Redis, Kafka, Docker, real login, or real payment and delivery until their stages.
 
@@ -27,8 +27,10 @@ Data is in memory and resets when the process restarts. Do not add PostgreSQL, R
 - [x] **9. Fulfill from stock.** Fulfill up to available quantity, record the shortfall, deduct stock once, and recalculate the total from fulfilled quantities. A mutex covers the update so two requests cannot spend the same stock.
 - [x] **10. Simulated payment.** Success and failure are selectable. Payment status stays separate from order status. Capture and refund records reject a refund above the captured amount.
 - [x] **11. Delivery status.** Sample operator. Delivery starts only after fulfillment and payment. Each change is recorded. A delivered order stays delivered.
-- [ ] **12. Consistent HTTP errors.** JSON with a short code and message. `400` invalid input, `404` missing record, `409` conflict. No internal error details.
-- [ ] **13. Run instructions and API examples.** How to start, sample IDs, development identities, and the full flow. State that data resets on restart.
+- [x] **12. Consistent HTTP errors.** JSON with a short code and message. `400` invalid input, `404` missing record, `409` conflict. No internal error details.
+  - [x] Every handler error is a JSON body with a short code and message. A `500` hides the cause.
+  - [x] Reject invalid input before any change. A refund of zero or less returns `400`. Tests show that rejected cart, refund, and fulfillment requests leave stored data unchanged.
+- [x] **13. Run instructions and API examples.** How to start, sample IDs, development identities, and the full flow. State that data resets on restart.
 
 ### Stage 1 is done when
 
@@ -37,8 +39,8 @@ Data is in memory and resets when the process restarts. Do not add PostgreSQL, R
 - [x] A store employee can fulfill all or part of an order without negative stock or product substitution.
 - [x] Payment success and failure can both be shown.
 - [x] An operator can advance delivery to `DELIVERED`.
-- [ ] Invalid requests return errors and do not leave data half changed.
-- [ ] The run instructions show the whole flow and say that data is temporary.
+- [x] Invalid requests return errors and do not leave data half changed.
+- [x] The run instructions show the whole flow and say that data is temporary.
 
 ## Stage 2: PostgreSQL
 

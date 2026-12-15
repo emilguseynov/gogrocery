@@ -1,0 +1,272 @@
+# GroceryGo
+
+Stage 1 is a small HTTP API for browsing a grocery catalog, filling a cart, checking out, fulfilling an order, paying, and marking delivery. All data is in memory. Restarting the process clears stores' stock changes, carts, orders, and payments and loads the sample catalog again.
+
+Prices are integer cents (`priceCents`, `totalCents`, `amountCents`). There are no floating-point prices.
+
+## Run
+
+From the repository root:
+
+```bash
+go run ./cmd/api
+```
+
+The server listens on `:8080`. Set `HTTP_ADDR` to use another address (for example `HTTP_ADDR=:9090 go run ./cmd/api`). Ctrl+C shuts it down.
+
+Check that it is up:
+
+```bash
+curl -s http://localhost:8080/healthz
+```
+
+```json
+{"status":"ok"}
+```
+
+Restart the server before the walkthrough below. On a fresh process the first cart id is `1`, the first order id is `1`, and the next order id is `2`.
+
+## Development identities
+
+These headers are fixed stand-ins. They are not login.
+
+| Who | Header | Id | Notes |
+| --- | --- | --- | --- |
+| Customer | `X-Dev-Customer-Id: 1` | 1 | `dev-customer`. Required for carts, checkout, payment, and refunds. |
+| Employee | `X-Dev-Employee-Id: 2` | 2 | `dev-employee`, store 1 (Downtown Market) only. Required to start processing and to fulfill. |
+| Operator | `X-Dev-Operator-Id: 3` | 3 | `dev-operator`. Required to move delivery status. |
+
+## Sample catalog
+
+Active stores are listed by `GET /stores`. Closed Corner is inactive, so that list omits it and `GET /stores/3` is a 404.
+
+| Id | Store | Active |
+| --- | --- | --- |
+| 1 | Downtown Market | yes |
+| 2 | Riverside Market | yes |
+| 3 | Closed Corner | no |
+
+| Id | Product | Category | Unit |
+| --- | --- | --- | --- |
+| 1 | Banana | Produce | kg |
+| 2 | Milk | Dairy | each |
+| 3 | Eggs | Dairy | each |
+
+Stock and price depend on the store:
+
+| Store | Product | `priceCents` | Quantity |
+| --- | --- | --- | --- |
+| Downtown Market (1) | Banana | 129 | 40 |
+| Riverside Market (2) | Banana | 149 | 25 |
+| Downtown Market (1) | Milk | 399 | 12 |
+| Riverside Market (2) | Milk | 349 | 8 |
+| Downtown Market (1) | Eggs | 499 | 0 |
+| Closed Corner (3) | Milk | 299 | 4 |
+
+Eggs at Downtown Market is the zero-stock product. Its offer is active, `available` is false, and fulfillment records the whole requested quantity as unfulfilled. Nothing is substituted in its place.
+
+`GET /stores/{id}/products` takes an optional `name` query. The match is a case-insensitive substring of the product name.
+
+## Full flow
+
+### 1. Health, stores, and products
+
+```bash
+curl -s http://localhost:8080/healthz
+```
+
+```bash
+curl -s http://localhost:8080/stores
+```
+
+```bash
+curl -s http://localhost:8080/stores/1
+```
+
+```bash
+curl -s http://localhost:8080/stores/1/products
+```
+
+```bash
+curl -s --get --data-urlencode name=Ban http://localhost:8080/stores/1/products
+```
+
+The name search returns Banana at Downtown Market (`id` 1, `priceCents` 129, `available` true). Eggs is in the unfiltered list with `available` false.
+
+### 2. Open a cart and add Banana
+
+Customer 1, Downtown Market. Two kilograms of Banana are fully in stock (40 on hand).
+
+```bash
+curl -s -X POST http://localhost:8080/carts \
+  -H 'Content-Type: application/json' \
+  -H 'X-Dev-Customer-Id: 1' \
+  -d '{"storeId":1}'
+```
+
+The response `id` is the cart id. On a fresh server it is `1`.
+
+```bash
+curl -s -X POST http://localhost:8080/carts/1/items \
+  -H 'Content-Type: application/json' \
+  -H 'X-Dev-Customer-Id: 1' \
+  -d '{"productId":1,"quantity":2}'
+```
+
+```bash
+curl -s http://localhost:8080/carts/1 \
+  -H 'X-Dev-Customer-Id: 1'
+```
+
+`totalCents` is 258 (2 × 129).
+
+### 3. Check out
+
+```bash
+curl -s -X POST http://localhost:8080/carts/1/checkout \
+  -H 'X-Dev-Customer-Id: 1'
+```
+
+The response `id` is the order id. On a fresh server it is `1`. Status is `PLACED`. Names, units, quantities, and prices are copied onto the order. Checkout clears the cart lines and leaves the cart in place, so the same cart can be filled again. The total is computed from those copied prices.
+
+### 4. Employee starts processing and fulfills
+
+Employee 2 can process only Downtown Market orders.
+
+```bash
+curl -s -X POST http://localhost:8080/orders/1/processing \
+  -H 'X-Dev-Employee-Id: 2'
+```
+
+Status becomes `STORE_PROCESSING`.
+
+```bash
+curl -s -X POST http://localhost:8080/orders/1/fulfillment \
+  -H 'X-Dev-Employee-Id: 2'
+```
+
+Fulfillment takes no body. For each line it supplies `min(requested, stock on hand)`, reduces stock by that amount, and sets `fulfilledQuantity` and `unfulfilledQuantity`. The order total is recalculated from fulfilled units only. This Banana line is filled in full (`fulfilledQuantity` 2, `unfulfilledQuantity` 0) and status becomes `CONFIRMED`. A second fulfillment call does not reduce stock again.
+
+Partial fulfillment and a zero-stock shortfall are in the second order below.
+
+### 5. Payment success
+
+`succeed` chooses the simulated outcome. Success captures `totalCents` and moves the order through `AWAITING_PAYMENT` to `READY_FOR_DELIVERY`. Payment status (`SUCCEEDED` or `FAILED`) stays separate from the order status.
+
+```bash
+curl -s -X POST http://localhost:8080/orders/1/payment \
+  -H 'Content-Type: application/json' \
+  -H 'X-Dev-Customer-Id: 1' \
+  -d '{"succeed": true}'
+```
+
+```bash
+curl -s http://localhost:8080/orders/1/payment \
+  -H 'X-Dev-Customer-Id: 1'
+```
+
+### 6. Delivery
+
+The operator may move a paid, ready order to `OUT_FOR_DELIVERY` and then to `DELIVERED`. Each step is one request. A delivered order stays delivered.
+
+```bash
+curl -s -X POST http://localhost:8080/orders/1/delivery \
+  -H 'Content-Type: application/json' \
+  -H 'X-Dev-Operator-Id: 3' \
+  -d '{"status":"OUT_FOR_DELIVERY"}'
+```
+
+```bash
+curl -s -X POST http://localhost:8080/orders/1/delivery \
+  -H 'Content-Type: application/json' \
+  -H 'X-Dev-Operator-Id: 3' \
+  -d '{"status":"DELIVERED"}'
+```
+
+```bash
+curl -s http://localhost:8080/orders/1/delivery \
+  -H 'X-Dev-Operator-Id: 3'
+```
+
+### 7. Refund
+
+Refunds are recorded on the payment and do not change the order. `amountCents` cannot exceed the amount still captured (258 for this order). This refunds 129 cents:
+
+```bash
+curl -s -X POST http://localhost:8080/orders/1/payment/refunds \
+  -H 'Content-Type: application/json' \
+  -H 'X-Dev-Customer-Id: 1' \
+  -d '{"amountCents":129}'
+```
+
+### 8. Shortfall, then a failed payment
+
+Use the same cart after checkout emptied it. Milk at Downtown Market has 12 units. Eggs there has 0. Request 15 Milk and 2 Eggs.
+
+```bash
+curl -s -X POST http://localhost:8080/carts/1/items \
+  -H 'Content-Type: application/json' \
+  -H 'X-Dev-Customer-Id: 1' \
+  -d '{"productId":2,"quantity":15}'
+```
+
+```bash
+curl -s -X POST http://localhost:8080/carts/1/items \
+  -H 'Content-Type: application/json' \
+  -H 'X-Dev-Customer-Id: 1' \
+  -d '{"productId":3,"quantity":2}'
+```
+
+```bash
+curl -s -X POST http://localhost:8080/carts/1/checkout \
+  -H 'X-Dev-Customer-Id: 1'
+```
+
+On a fresh server this order id is `2`.
+
+```bash
+curl -s -X POST http://localhost:8080/orders/2/processing \
+  -H 'X-Dev-Employee-Id: 2'
+```
+
+```bash
+curl -s -X POST http://localhost:8080/orders/2/fulfillment \
+  -H 'X-Dev-Employee-Id: 2'
+```
+
+Milk is a partial fulfillment: `fulfilledQuantity` 12 and `unfulfilledQuantity` 3, and Downtown Market Milk stock becomes 0. Eggs is a total shortfall: `fulfilledQuantity` 0 and `unfulfilledQuantity` 2. No other product replaces Eggs. `totalCents` becomes 4788 (12 × 399). Status is `CONFIRMED`.
+
+Record a failed payment. The order ends as `PAYMENT_FAILED` and cannot be moved to `OUT_FOR_DELIVERY` or `DELIVERED`.
+
+```bash
+curl -s -X POST http://localhost:8080/orders/2/payment \
+  -H 'Content-Type: application/json' \
+  -H 'X-Dev-Customer-Id: 1' \
+  -d '{"succeed": false}'
+```
+
+## Errors
+
+Every error is JSON with `code` and `message` only. Invalid input is `400` (`invalid_request`). A missing cart, store, product line, order, or payment is `404` (`not_found`). A conflict with the current cart or order is `409` (`cart_empty`, `invalid_status_change`, or `refund_exceeds_captured`).
+
+```bash
+curl -s -i http://localhost:8080/stores/99
+```
+
+`404` `{"code":"not_found","message":"No store with this id"}`. Closed Corner (`GET /stores/3`) uses the same response because inactive stores are hidden.
+
+```bash
+curl -s -i -X POST http://localhost:8080/carts/1/items \
+  -H 'Content-Type: application/json' \
+  -H 'X-Dev-Customer-Id: 1' \
+  -d '{"productId":1,"quantity":0}'
+```
+
+`400` `{"code":"invalid_request","message":"quantity must be positive"}`.
+
+```bash
+curl -s -i -X POST http://localhost:8080/carts/1/checkout \
+  -H 'X-Dev-Customer-Id: 1'
+```
+
+After the second checkout the cart is empty again, so this is `409` `{"code":"cart_empty","message":"cart is empty"}`.
