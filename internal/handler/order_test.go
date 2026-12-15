@@ -30,15 +30,15 @@ func TestStartProcessingHTTP(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	postProcessing(t, mux, "/orders/"+itoa(own.ID)+"/processing", "", http.StatusBadRequest, "development employee required\n")
-	postProcessing(t, mux, "/orders/"+itoa(own.ID)+"/processing", strconv.FormatInt(domain.DevEmployeeID+1, 10), http.StatusBadRequest, "development employee required\n")
+	postProcessing(t, mux, "/orders/"+itoa(own.ID)+"/processing", "", http.StatusBadRequest, codeInvalidRequest)
+	postProcessing(t, mux, "/orders/"+itoa(own.ID)+"/processing", strconv.FormatInt(domain.DevEmployeeID+1, 10), http.StatusBadRequest, codeInvalidRequest)
 	if got := storedOrder(t, orders, own.ID); got.Status != domain.OrderPlaced || len(got.StatusChanges) != 1 {
 		t.Fatalf("rejected employee changed the order: %+v", got)
 	}
 
-	postProcessing(t, mux, "/orders/abc/processing", employeeID, http.StatusBadRequest, "invalid id\n")
-	postProcessing(t, mux, "/orders/99/processing", employeeID, http.StatusNotFound, "No order with this id\n")
-	postProcessing(t, mux, "/orders/"+itoa(foreign.ID)+"/processing", employeeID, http.StatusNotFound, "No order with this id\n")
+	postProcessing(t, mux, "/orders/abc/processing", employeeID, http.StatusBadRequest, codeInvalidRequest)
+	postProcessing(t, mux, "/orders/99/processing", employeeID, http.StatusNotFound, codeNotFound)
+	postProcessing(t, mux, "/orders/"+itoa(foreign.ID)+"/processing", employeeID, http.StatusNotFound, codeNotFound)
 	if got := storedOrder(t, orders, foreign.ID); got.Status != domain.OrderPlaced || len(got.StatusChanges) != 1 {
 		t.Fatalf("other store was changed: %+v", got)
 	}
@@ -61,12 +61,12 @@ func TestStartProcessingHTTP(t *testing.T) {
 	}
 
 	// Already STORE_PROCESSING, so the order is no longer PLACED.
-	postProcessing(t, mux, "/orders/"+itoa(own.ID)+"/processing", employeeID, http.StatusConflict, "order is not placed\n")
+	postProcessing(t, mux, "/orders/"+itoa(own.ID)+"/processing", employeeID, http.StatusConflict, codeInvalidStatusChange)
 	if got := storedOrder(t, orders, own.ID); got.Status != domain.OrderStoreProcessing || len(got.StatusChanges) != 2 {
 		t.Fatalf("second start changed the order: %+v", got)
 	}
 
-	postProcessing(t, mux, "/orders/"+itoa(completed.ID)+"/processing", employeeID, http.StatusConflict, "order is not placed\n")
+	postProcessing(t, mux, "/orders/"+itoa(completed.ID)+"/processing", employeeID, http.StatusConflict, codeInvalidStatusChange)
 	if got := storedOrder(t, orders, completed.ID); got.Status != domain.OrderDelivered || len(got.StatusChanges) != 0 {
 		t.Fatalf("delivered was changed: %+v", got)
 	}
@@ -113,7 +113,8 @@ func newProcessingMux() (*http.ServeMux, *repository.OrderMemory) {
 	return mux, orders
 }
 
-func postProcessing(t *testing.T, mux *http.ServeMux, path, employeeID string, want int, wantBody string) *httptest.ResponseRecorder {
+// postProcessing checks the JSON error code when wantCode is set.
+func postProcessing(t *testing.T, mux *http.ServeMux, path, employeeID string, want int, wantCode string) *httptest.ResponseRecorder {
 	t.Helper()
 	req := httptest.NewRequest(http.MethodPost, path, nil)
 	if employeeID != "" {
@@ -124,8 +125,8 @@ func postProcessing(t *testing.T, mux *http.ServeMux, path, employeeID string, w
 	if rec.Code != want {
 		t.Fatalf("POST %s: got %d %q, want %d", path, rec.Code, rec.Body.String(), want)
 	}
-	if wantBody != "" && rec.Body.String() != wantBody {
-		t.Fatalf("POST %s: body %q, want %q", path, rec.Body.String(), wantBody)
+	if wantCode != "" {
+		assertErrorBody(t, rec, want, wantCode)
 	}
 	return rec
 }
@@ -232,9 +233,7 @@ func TestFulfillHTTP(t *testing.T) {
 	}
 
 	miss := postEmployee(t, mux, "/orders/"+itoa(placed.ID)+"/fulfillment", "")
-	if miss.Code != http.StatusBadRequest || miss.Body.String() != "development employee required\n" {
-		t.Fatalf("missing employee: got %d %q", miss.Code, miss.Body.String())
-	}
+	assertErrorBody(t, miss, http.StatusBadRequest, codeInvalidRequest)
 	if got, ok := catalog.Offer(storeID, milkID); !ok || got.Quantity != 0 {
 		t.Fatalf("stock after missing employee: got %+v", got)
 	}

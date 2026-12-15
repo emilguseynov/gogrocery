@@ -86,8 +86,8 @@ func (s *Payment) Get(customerID, orderID int64) (domain.Payment, error) {
 }
 
 // Refund records an accepted refund against the order's payment.
-// It does not change the order. A refund above the amount still captured
-// is rejected and is not stored.
+// It does not change the order. A refund of zero or less, or one above
+// the amount still captured, is rejected and is not stored.
 func (s *Payment) Refund(customerID, orderID, amountCents int64) (domain.Payment, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()

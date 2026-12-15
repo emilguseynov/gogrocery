@@ -19,6 +19,9 @@ const (
 	PaymentRefund  PaymentTransactionType = "REFUND"
 )
 
+// ErrRefundNotPositive means the refund amount is zero or negative.
+var ErrRefundNotPositive = errors.New("refund amount must be positive")
+
 // ErrRefundExceedsCaptured means the refund would take the refunded total
 // above the captured total.
 var ErrRefundExceedsCaptured = errors.New("refund exceeds captured amount")
@@ -47,9 +50,13 @@ func (p *Payment) Capture(amountCents int64) {
 	})
 }
 
-// Refund records a refund when the refunded total would still not pass
-// the captured total. A rejected refund leaves transactions unchanged.
+// Refund records a refund when amountCents is positive and the refunded
+// total would still not pass the captured total. A rejected refund leaves
+// transactions unchanged.
 func (p *Payment) Refund(amountCents int64) error {
+	if amountCents <= 0 {
+		return ErrRefundNotPositive
+	}
 	captured, refunded := p.capturedAndRefunded()
 	if amountCents > captured-refunded {
 		return ErrRefundExceedsCaptured

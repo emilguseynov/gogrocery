@@ -75,7 +75,7 @@ func (h *Payment) Pay(w http.ResponseWriter, r *http.Request) {
 
 	var req payRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.Succeed == nil {
-		http.Error(w, "invalid request", http.StatusBadRequest)
+		writeError(w, http.StatusBadRequest, errorCodeInvalidRequest, "invalid request")
 		return
 	}
 
@@ -119,7 +119,7 @@ func (h *Payment) Refund(w http.ResponseWriter, r *http.Request) {
 
 	var req refundRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		http.Error(w, "invalid request", http.StatusBadRequest)
+		writeError(w, http.StatusBadRequest, errorCodeInvalidRequest, "invalid request")
 		return
 	}
 
@@ -134,14 +134,16 @@ func (h *Payment) Refund(w http.ResponseWriter, r *http.Request) {
 func writePaymentError(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, repository.ErrOrderNotFound), errors.Is(err, service.ErrOrderNotOwned):
-		http.Error(w, "No order with this id", http.StatusNotFound)
+		writeError(w, http.StatusNotFound, errorCodeNotFound, "No order with this id")
 	case errors.Is(err, repository.ErrPaymentNotFound):
-		http.Error(w, "No payment for this order", http.StatusNotFound)
+		writeError(w, http.StatusNotFound, errorCodeNotFound, "No payment for this order")
 	case errors.Is(err, service.ErrOrderNotConfirmed):
-		http.Error(w, "order is not confirmed", http.StatusConflict)
+		writeError(w, http.StatusConflict, errorCodeInvalidStatusChange, "order is not confirmed")
+	case errors.Is(err, domain.ErrRefundNotPositive):
+		writeError(w, http.StatusBadRequest, errorCodeInvalidRequest, "refund amount must be positive")
 	case errors.Is(err, domain.ErrRefundExceedsCaptured):
-		http.Error(w, "refund exceeds captured amount", http.StatusConflict)
+		writeError(w, http.StatusConflict, errorCodeRefundExceedsCaptured, "refund exceeds captured amount")
 	default:
-		http.Error(w, "internal error", http.StatusInternalServerError)
+		writeError(w, http.StatusInternalServerError, errorCodeInternal, errorMessageInternal)
 	}
 }

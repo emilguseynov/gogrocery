@@ -133,9 +133,15 @@ func TestSetQuantity(t *testing.T) {
 		t.Fatalf("set quantity: %+v", updated.Items)
 	}
 
+	want := storedItems(t, &svc, cart.ID)
 	if _, err := svc.SetQuantity(domain.DevCustomerID, cart.ID, 1, 0); !errors.Is(err, ErrInvalidQuantity) {
 		t.Fatalf("zero quantity: got %v", err)
 	}
+	assertStoredItems(t, &svc, cart.ID, want)
+	if _, err := svc.SetQuantity(domain.DevCustomerID, cart.ID, 1, -1); !errors.Is(err, ErrInvalidQuantity) {
+		t.Fatalf("negative quantity: got %v", err)
+	}
+	assertStoredItems(t, &svc, cart.ID, want)
 	if _, err := svc.SetQuantity(domain.DevCustomerID, cart.ID, 2, 1); err == nil {
 		t.Fatal("missing item was updated")
 	} else {
@@ -144,6 +150,12 @@ func TestSetQuantity(t *testing.T) {
 			t.Fatalf("missing item: got %v", err)
 		}
 	}
+	assertStoredItems(t, &svc, cart.ID, want)
+	var notOwned CartNotOwnedError
+	if _, err := svc.SetQuantity(domain.DevCustomerID+1, cart.ID, 1, 9); !errors.As(err, &notOwned) {
+		t.Fatalf("other customer: got %v", err)
+	}
+	assertStoredItems(t, &svc, cart.ID, want)
 }
 
 func TestAddItem(t *testing.T) {
@@ -173,11 +185,46 @@ func TestAddItem(t *testing.T) {
 		t.Fatalf("second add: %+v", cart.Items)
 	}
 
+	want := storedItems(t, &svc, created.ID)
 	if _, err := svc.AddItem(domain.DevCustomerID, created.ID, 3, 1); !errors.Is(err, ErrProductNotInStore) {
 		t.Fatalf("product from another store: got %v", err)
 	}
+	assertStoredItems(t, &svc, created.ID, want)
 	if _, err := svc.AddItem(domain.DevCustomerID, created.ID, 1, 0); !errors.Is(err, ErrInvalidQuantity) {
 		t.Fatalf("zero quantity: got %v", err)
+	}
+	assertStoredItems(t, &svc, created.ID, want)
+	if _, err := svc.AddItem(domain.DevCustomerID, created.ID, 1, -3); !errors.Is(err, ErrInvalidQuantity) {
+		t.Fatalf("negative quantity: got %v", err)
+	}
+	assertStoredItems(t, &svc, created.ID, want)
+	var notOwned CartNotOwnedError
+	if _, err := svc.AddItem(domain.DevCustomerID+1, created.ID, 1, 1); !errors.As(err, &notOwned) {
+		t.Fatalf("other customer: got %v", err)
+	}
+	assertStoredItems(t, &svc, created.ID, want)
+}
+
+// storedItems copies the stored lines so a later write to the stored slice shows up.
+func storedItems(t *testing.T, svc *Cart, cartID int64) []domain.CartItem {
+	t.Helper()
+	cart, err := svc.Get(domain.DevCustomerID, cartID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return append([]domain.CartItem(nil), cart.Items...)
+}
+
+func assertStoredItems(t *testing.T, svc *Cart, cartID int64, want []domain.CartItem) {
+	t.Helper()
+	got := storedItems(t, svc, cartID)
+	if len(got) != len(want) {
+		t.Fatalf("stored items: got %+v, want %+v", got, want)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("stored item %d: got %+v, want %+v", i, got[i], want[i])
+		}
 	}
 }
 

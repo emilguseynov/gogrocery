@@ -53,9 +53,7 @@ func TestCartHTTPFlow(t *testing.T) {
 
 	// Eggs are not sold by store 2.
 	rec := doJSON(t, mux, http.MethodPost, "/carts/"+itoa(cart.ID)+"/items", `{"productId":3,"quantity":1}`, http.StatusBadRequest)
-	if rec.Body.String() != "product is not sold by this store\n" {
-		t.Fatalf("other store product: %q", rec.Body.String())
-	}
+	assertErrorBody(t, rec, http.StatusBadRequest, codeInvalidRequest)
 
 	doJSON(t, mux, http.MethodPost, "/carts/"+itoa(cart.ID)+"/items", `{"productId":1,"quantity":0}`, http.StatusBadRequest)
 	doJSON(t, mux, http.MethodPut, "/carts/"+itoa(cart.ID)+"/items/2", `{"quantity":1}`, http.StatusNotFound)

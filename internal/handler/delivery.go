@@ -45,7 +45,7 @@ func (h *Delivery) Update(w http.ResponseWriter, r *http.Request) {
 
 	var req deliveryRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		http.Error(w, "invalid request", http.StatusBadRequest)
+		writeError(w, http.StatusBadRequest, errorCodeInvalidRequest, "invalid request")
 		return
 	}
 
@@ -80,7 +80,7 @@ func requireDevOperator(w http.ResponseWriter, r *http.Request) (domain.DevOpera
 	id, err := strconv.ParseInt(raw, 10, 64)
 	operator := domain.SampleDevOperator()
 	if err != nil || id != operator.ID {
-		http.Error(w, "development operator required", http.StatusBadRequest)
+		writeError(w, http.StatusBadRequest, errorCodeInvalidRequest, "development operator required")
 		return domain.DevOperator{}, false
 	}
 	return operator, true
@@ -94,7 +94,7 @@ func allowDeliveryRead(w http.ResponseWriter, r *http.Request) bool {
 	if _, err := devCustomerID(r); err == nil {
 		return true
 	}
-	http.Error(w, "development operator or customer required", http.StatusBadRequest)
+	writeError(w, http.StatusBadRequest, errorCodeInvalidRequest, "development operator or customer required")
 	return false
 }
 
@@ -110,12 +110,12 @@ func devOperatorID(r *http.Request) bool {
 func writeDeliveryError(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, repository.ErrOrderNotFound):
-		http.Error(w, "No order with this id", http.StatusNotFound)
+		writeError(w, http.StatusNotFound, errorCodeNotFound, "No order with this id")
 	case errors.Is(err, domain.ErrStatusChangeNotAllowed):
-		http.Error(w, "status change is not allowed", http.StatusConflict)
+		writeError(w, http.StatusConflict, errorCodeInvalidStatusChange, "status change is not allowed")
 	case errors.Is(err, service.ErrNotDeliveryStatus):
-		http.Error(w, "status is not a delivery status", http.StatusBadRequest)
+		writeError(w, http.StatusBadRequest, errorCodeInvalidRequest, "status is not a delivery status")
 	default:
-		http.Error(w, "internal error", http.StatusInternalServerError)
+		writeError(w, http.StatusInternalServerError, errorCodeInternal, errorMessageInternal)
 	}
 }

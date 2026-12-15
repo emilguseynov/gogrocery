@@ -55,13 +55,13 @@ func (h *Catalog) ListStores(w http.ResponseWriter, r *http.Request) {
 func (h *Catalog) Store(w http.ResponseWriter, r *http.Request) {
 	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	if err != nil {
-		http.Error(w, "invalid id", http.StatusBadRequest)
+		writeError(w, http.StatusBadRequest, errorCodeInvalidRequest, "invalid id")
 		return
 	}
 
 	store, err := h.service.Store(id)
 	if err != nil {
-		http.Error(w, "No store with this id", http.StatusNotFound)
+		writeError(w, http.StatusNotFound, errorCodeNotFound, "No store with this id")
 		return
 	}
 
@@ -95,13 +95,13 @@ func newStoreProductResponse(storeProduct service.StoreProduct) storeProductResp
 func (h *Catalog) ListStoreProducts(w http.ResponseWriter, r *http.Request) {
 	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	if err != nil {
-		http.Error(w, "invalid id", http.StatusBadRequest)
+		writeError(w, http.StatusBadRequest, errorCodeInvalidRequest, "invalid id")
 		return
 	}
 
 	products, err := h.service.StoreProducts(id, r.URL.Query().Get("name"))
 	if err != nil {
-		http.Error(w, "No store with this id", http.StatusNotFound)
+		writeError(w, http.StatusNotFound, errorCodeNotFound, "No store with this id")
 		return
 	}
 
@@ -116,8 +116,32 @@ func (h *Catalog) ListStoreProducts(w http.ResponseWriter, r *http.Request) {
 
 // Helper function
 
+const (
+	errorCodeInvalidRequest        = "invalid_request"
+	errorCodeNotFound              = "not_found"
+	errorCodeCartEmpty             = "cart_empty"
+	errorCodeInvalidStatusChange   = "invalid_status_change"
+	errorCodeRefundExceedsCaptured = "refund_exceeds_captured"
+	errorCodeInternal              = "internal"
+)
+
+// errorMessageInternal is the only text a 500 response may carry.
+const errorMessageInternal = "internal error"
+
+// httpError is the only JSON shape an error response may have.
+type httpError struct {
+	Code    string `json:"code"`
+	Message string `json:"message"`
+}
+
 func writeJSON(w http.ResponseWriter, status int, value any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(value)
+}
+
+// writeError sends {"code":"...","message":"..."} and nothing else.
+// message is a fixed phrase. Callers must not pass err.Error().
+func writeError(w http.ResponseWriter, status int, code, message string) {
+	writeJSON(w, status, httpError{Code: code, Message: message})
 }

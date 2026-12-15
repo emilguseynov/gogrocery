@@ -21,7 +21,7 @@ func TestPaymentHTTP(t *testing.T) {
 	employeeID := strconv.FormatInt(domain.DevEmployeeID, 10)
 
 	placed := placeHTTPOrder(t, mux, domain.SampleDevEmployee().StoreID)
-	postPayment(t, mux, placed.ID, `{"succeed":true}`, http.StatusConflict, "order is not confirmed\n")
+	postPayment(t, mux, placed.ID, `{"succeed":true}`, http.StatusConflict, codeInvalidStatusChange)
 	if got := storedOrder(t, orders, placed.ID); got.Status != domain.OrderPlaced || len(got.StatusChanges) != 1 {
 		t.Fatalf("unconfirmed pay changed the order: %+v", got)
 	}
@@ -35,27 +35,21 @@ func TestPaymentHTTP(t *testing.T) {
 	missingCustomer := httptest.NewRequest(http.MethodPost, "/orders/"+itoa(success.ID)+"/payment", bytes.NewBufferString(`{"succeed":true}`))
 	missingRec := httptest.NewRecorder()
 	mux.ServeHTTP(missingRec, missingCustomer)
-	if missingRec.Code != http.StatusBadRequest || missingRec.Body.String() != "development customer required\n" {
-		t.Fatalf("missing customer: got %d %q", missingRec.Code, missingRec.Body.String())
-	}
+	assertErrorBody(t, missingRec, http.StatusBadRequest, codeInvalidRequest)
 
-	postPayment(t, mux, 0, `{"succeed":true}`, http.StatusBadRequest, "invalid id\n")
+	postPayment(t, mux, 0, `{"succeed":true}`, http.StatusBadRequest, codeInvalidRequest)
 	doJSON(t, mux, http.MethodPost, "/orders/abc/payment", `{"succeed":true}`, http.StatusBadRequest)
-	postPayment(t, mux, 99, `{"succeed":true}`, http.StatusNotFound, "No order with this id\n")
-	postPayment(t, mux, success.ID, `{`, http.StatusBadRequest, "invalid request\n")
-	postPayment(t, mux, success.ID, `{}`, http.StatusBadRequest, "invalid request\n")
+	postPayment(t, mux, 99, `{"succeed":true}`, http.StatusNotFound, codeNotFound)
+	postPayment(t, mux, success.ID, `{`, http.StatusBadRequest, codeInvalidRequest)
+	postPayment(t, mux, success.ID, `{}`, http.StatusBadRequest, codeInvalidRequest)
 	if got := storedOrder(t, orders, success.ID); got.Status != domain.OrderConfirmed || len(got.StatusChanges) != 3 {
 		t.Fatalf("rejected pay changed the order: %+v", got)
 	}
 
 	getMissing := doJSON(t, mux, http.MethodGet, "/orders/"+itoa(success.ID)+"/payment", "", http.StatusNotFound)
-	if getMissing.Body.String() != "No payment for this order\n" {
-		t.Fatalf("get before pay: %q", getMissing.Body.String())
-	}
+	assertErrorBody(t, getMissing, http.StatusNotFound, codeNotFound)
 	getOrder := doJSON(t, mux, http.MethodGet, "/orders/99/payment", "", http.StatusNotFound)
-	if getOrder.Body.String() != "No order with this id\n" {
-		t.Fatalf("get missing order: %q", getOrder.Body.String())
-	}
+	assertErrorBody(t, getOrder, http.StatusNotFound, codeNotFound)
 
 	rec := postPayment(t, mux, success.ID, `{"succeed":true}`, http.StatusCreated, "")
 	var paid paymentBody
@@ -78,7 +72,7 @@ func TestPaymentHTTP(t *testing.T) {
 		t.Fatalf("get changed the order: %+v", got)
 	}
 
-	postPayment(t, mux, success.ID, `{"succeed":false}`, http.StatusConflict, "order is not confirmed\n")
+	postPayment(t, mux, success.ID, `{"succeed":false}`, http.StatusConflict, codeInvalidStatusChange)
 	if got := storedOrder(t, orders, success.ID); got.Status != domain.OrderReadyForDelivery || len(got.StatusChanges) != 5 {
 		t.Fatalf("second pay changed the order: %+v", got)
 	}
@@ -121,10 +115,19 @@ func TestPaymentHTTP(t *testing.T) {
 		t.Fatalf("refund changed the order: %+v", got)
 	}
 
-	over := doJSON(t, mux, http.MethodPost, "/orders/"+itoa(success.ID)+"/payment/refunds", `{"amountCents":1000}`, http.StatusConflict)
-	if over.Body.String() != "refund exceeds captured amount\n" {
-		t.Fatalf("over refund: %q", over.Body.String())
+	for _, body := range []string{`{"amountCents":0}`, `{"amountCents":-100}`, `{}`} {
+		bad := doJSON(t, mux, http.MethodPost, "/orders/"+itoa(success.ID)+"/payment/refunds", body, http.StatusBadRequest)
+		assertErrorBody(t, bad, http.StatusBadRequest, codeInvalidRequest)
+		viewed = doJSON(t, mux, http.MethodGet, "/orders/"+itoa(success.ID)+"/payment", "", http.StatusOK)
+		decodeBody(t, viewed, &seen)
+		assertSamePaymentHTTP(t, seen, refunded)
+		if got := storedOrder(t, orders, success.ID); got.Status != domain.OrderReadyForDelivery || len(got.StatusChanges) != 5 {
+			t.Fatalf("refund %s changed the order: %+v", body, got)
+		}
 	}
+
+	over := doJSON(t, mux, http.MethodPost, "/orders/"+itoa(success.ID)+"/payment/refunds", `{"amountCents":1000}`, http.StatusConflict)
+	assertErrorBody(t, over, http.StatusConflict, codeRefundExceedsCaptured)
 	viewed = doJSON(t, mux, http.MethodGet, "/orders/"+itoa(success.ID)+"/payment", "", http.StatusOK)
 	decodeBody(t, viewed, &seen)
 	assertSamePaymentHTTP(t, seen, refunded)
@@ -133,9 +136,7 @@ func TestPaymentHTTP(t *testing.T) {
 	}
 
 	failedRefund := doJSON(t, mux, http.MethodPost, "/orders/"+itoa(failure.ID)+"/payment/refunds", `{"amountCents":258}`, http.StatusConflict)
-	if failedRefund.Body.String() != "refund exceeds captured amount\n" {
-		t.Fatalf("refund failed payment: %q", failedRefund.Body.String())
-	}
+	assertErrorBody(t, failedRefund, http.StatusConflict, codeRefundExceedsCaptured)
 	if got := storedOrder(t, orders, failure.ID); got.Status != domain.OrderPaymentFailed || got.Status == domain.OrderCancelled {
 		t.Fatalf("refund changed the failed order: %+v", got)
 	}
@@ -178,15 +179,16 @@ func fulfillHTTP(t *testing.T, mux *http.ServeMux, employeeID string) orderRespo
 	return body
 }
 
-func postPayment(t *testing.T, mux *http.ServeMux, orderID int64, body string, want int, wantBody string) *httptest.ResponseRecorder {
+// postPayment checks the JSON error code when wantCode is set.
+func postPayment(t *testing.T, mux *http.ServeMux, orderID int64, body string, want int, wantCode string) *httptest.ResponseRecorder {
 	t.Helper()
 	path := "/orders/" + itoa(orderID) + "/payment"
 	if orderID == 0 {
 		path = "/orders/0/payment"
 	}
 	rec := doJSON(t, mux, http.MethodPost, path, body, want)
-	if wantBody != "" && rec.Body.String() != wantBody {
-		t.Fatalf("POST %s: body %q, want %q", path, rec.Body.String(), wantBody)
+	if wantCode != "" {
+		assertErrorBody(t, rec, want, wantCode)
 	}
 	return rec
 }

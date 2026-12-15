@@ -214,13 +214,55 @@ func TestRefundAboveCaptured(t *testing.T) {
 	}
 }
 
-func newPayFixture(t *testing.T) (*Cart, Payment, *repository.OrderMemory) {
+func TestRefundNotPositive(t *testing.T) {
+	cart, payments, orders := newPayFixture(t)
+	employee := domain.SampleDevEmployee()
+
+	order := confirmOrder(t, cart, employee, domain.CartItem{ProductID: 1, Quantity: 2})
+	paid, err := payments.Pay(domain.DevCustomerID, order.ID, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stored, err := orders.OrderByID(order.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, amount := range []int64{0, -1, -order.TotalCents} {
+		if got, err := payments.Refund(domain.DevCustomerID, order.ID, amount); err == nil {
+			t.Fatalf("refund %d accepted: %+v", amount, got)
+		}
+		seen, err := payments.Get(domain.DevCustomerID, order.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		assertSamePayment(t, seen, paid)
+		if got, err := orders.OrderByID(order.ID); err != nil || got.Status != stored.Status || len(got.StatusChanges) != len(stored.StatusChanges) {
+			t.Fatalf("refund %d changed the order: %+v err %v", amount, got, err)
+		}
+	}
+
+	// A rejected negative refund must not raise what can still be refunded.
+	if _, err := payments.Refund(domain.DevCustomerID, order.ID, order.TotalCents+1); !errors.Is(err, domain.ErrRefundExceedsCaptured) {
+		t.Fatalf("refund above capture after negative refunds: %v", err)
+	}
+	full, err := payments.Refund(domain.DevCustomerID, order.ID, order.TotalCents)
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertTransactions(t, full.Transactions,
+		domain.PaymentTransaction{Type: domain.PaymentCapture, AmountCents: order.TotalCents},
+		domain.PaymentTransaction{Type: domain.PaymentRefund, AmountCents: order.TotalCents},
+	)
+}
+
+func newPayFixture(t *testing.T) (*Cart, *Payment, *repository.OrderMemory) {
 	t.Helper()
 	catalog := NewCatalog(repository.NewSampleCatalog())
 	orders := repository.NewOrderMemory()
 	cart := NewCart(repository.NewCartMemory(), orders, &catalog)
 	payments := NewPayment(repository.NewPaymentMemory(), orders)
-	return &cart, payments, orders
+	return &cart, &payments, orders
 }
 
 func confirmOrder(t *testing.T, cart *Cart, employee domain.DevEmployee, items ...domain.CartItem) domain.Order {

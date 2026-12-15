@@ -148,11 +148,11 @@ func (h *Cart) Open(w http.ResponseWriter, r *http.Request) {
 
 	var req openCartRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		http.Error(w, "invalid request", http.StatusBadRequest)
+		writeError(w, http.StatusBadRequest, errorCodeInvalidRequest, "invalid request")
 		return
 	}
 	if req.StoreID <= 0 {
-		http.Error(w, "invalid store id", http.StatusBadRequest)
+		writeError(w, http.StatusBadRequest, errorCodeInvalidRequest, "invalid store id")
 		return
 	}
 
@@ -190,7 +190,7 @@ func (h *Cart) AddItem(w http.ResponseWriter, r *http.Request) {
 
 	var req addItemRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		http.Error(w, "invalid request", http.StatusBadRequest)
+		writeError(w, http.StatusBadRequest, errorCodeInvalidRequest, "invalid request")
 		return
 	}
 
@@ -218,7 +218,7 @@ func (h *Cart) SetQuantity(w http.ResponseWriter, r *http.Request) {
 
 	var req setQuantityRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		http.Error(w, "invalid request", http.StatusBadRequest)
+		writeError(w, http.StatusBadRequest, errorCodeInvalidRequest, "invalid request")
 		return
 	}
 
@@ -326,7 +326,7 @@ func requireDevEmployee(w http.ResponseWriter, r *http.Request) (domain.DevEmplo
 	id, err := strconv.ParseInt(raw, 10, 64)
 	employee := domain.SampleDevEmployee()
 	if err != nil || id != employee.ID {
-		http.Error(w, "development employee required", http.StatusBadRequest)
+		writeError(w, http.StatusBadRequest, errorCodeInvalidRequest, "development employee required")
 		return domain.DevEmployee{}, false
 	}
 	return employee, true
@@ -335,7 +335,7 @@ func requireDevEmployee(w http.ResponseWriter, r *http.Request) (domain.DevEmplo
 func requireDevCustomer(w http.ResponseWriter, r *http.Request) (int64, bool) {
 	customerID, err := devCustomerID(r)
 	if err != nil {
-		http.Error(w, "development customer required", http.StatusBadRequest)
+		writeError(w, http.StatusBadRequest, errorCodeInvalidRequest, "development customer required")
 		return 0, false
 	}
 	return customerID, true
@@ -344,7 +344,7 @@ func requireDevCustomer(w http.ResponseWriter, r *http.Request) (int64, bool) {
 func pathID(w http.ResponseWriter, r *http.Request, name string) (int64, bool) {
 	id, err := strconv.ParseInt(r.PathValue(name), 10, 64)
 	if err != nil || id <= 0 {
-		http.Error(w, "invalid id", http.StatusBadRequest)
+		writeError(w, http.StatusBadRequest, errorCodeInvalidRequest, "invalid id")
 		return 0, false
 	}
 	return id, true
@@ -356,29 +356,29 @@ func writeCartError(w http.ResponseWriter, err error) {
 
 	switch {
 	case errors.Is(err, repository.ErrCartNotFound), errors.As(err, &notOwned):
-		http.Error(w, "No cart with this id", http.StatusNotFound)
+		writeError(w, http.StatusNotFound, errorCodeNotFound, "No cart with this id")
 	case errors.Is(err, service.ErrStoreNotFound):
-		http.Error(w, "No store with this id", http.StatusNotFound)
+		writeError(w, http.StatusNotFound, errorCodeNotFound, "No store with this id")
 	case errors.As(err, &missingItem):
-		http.Error(w, "no item with this product id", http.StatusNotFound)
+		writeError(w, http.StatusNotFound, errorCodeNotFound, "no item with this product id")
 	case errors.Is(err, service.ErrInvalidQuantity):
-		http.Error(w, "quantity must be positive", http.StatusBadRequest)
+		writeError(w, http.StatusBadRequest, errorCodeInvalidRequest, "quantity must be positive")
 	case errors.Is(err, service.ErrProductNotInStore):
-		http.Error(w, "product is not sold by this store", http.StatusBadRequest)
+		writeError(w, http.StatusBadRequest, errorCodeInvalidRequest, "product is not sold by this store")
 	case errors.Is(err, service.ErrEmptyCart):
-		http.Error(w, "cart is empty", http.StatusConflict)
+		writeError(w, http.StatusConflict, errorCodeCartEmpty, "cart is empty")
 	default:
-		http.Error(w, "internal error", http.StatusInternalServerError)
+		writeError(w, http.StatusInternalServerError, errorCodeInternal, errorMessageInternal)
 	}
 }
 
 func writeOrderError(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, repository.ErrOrderNotFound), errors.Is(err, service.ErrOrderNotAtStore):
-		http.Error(w, "No order with this id", http.StatusNotFound)
+		writeError(w, http.StatusNotFound, errorCodeNotFound, "No order with this id")
 	case errors.Is(err, domain.ErrStatusChangeNotAllowed):
-		http.Error(w, "order is not placed", http.StatusConflict)
+		writeError(w, http.StatusConflict, errorCodeInvalidStatusChange, "order is not placed")
 	default:
-		http.Error(w, "internal error", http.StatusInternalServerError)
+		writeError(w, http.StatusInternalServerError, errorCodeInternal, errorMessageInternal)
 	}
 }

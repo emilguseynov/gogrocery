@@ -202,7 +202,7 @@ func newDeliveryFixture(t *testing.T) (*Cart, *Payment, *Delivery, *repository.O
 	t.Helper()
 	cart, payments, orders := newPayFixture(t)
 	delivery := NewDelivery(orders)
-	return cart, &payments, &delivery, orders
+	return cart, payments, &delivery, orders
 }
 
 func paidOrder(t *testing.T, cart *Cart, payments *Payment, employee domain.DevEmployee, items ...domain.CartItem) domain.Order {
