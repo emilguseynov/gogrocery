@@ -45,7 +45,7 @@ Data is in memory and resets when the process restarts. Do not add PostgreSQL, R
 ## Stage 2: PostgreSQL
 
 - [ ] **9. Schema and migrations.** Goose migrations for users, addresses, stores, memberships, categories, products, store products, carts, cart items, inventory, inventory movements, orders, order items, order status history, payments, payment transactions, and delivery.
-- [ ] **10. PostgreSQL repositories.** `pgx` and `sqlc` behind the existing interfaces. Rows map to domain values. SQL errors stay out of handlers and business rules.
+- [ ] **10. PostgreSQL repositories.** `pgx` behind the existing interfaces. Rows map to domain values. SQL errors stay out of handlers and business rules.
 - [ ] **11. Transactional fulfillment.** Lock inventory rows, recheck stock, deduct only fulfilled quantities, write movements, recalculate the total, and commit together. A retry does not deduct stock twice.
 - [ ] **12. Persist carts and orders.** Carts, orders, payments, delivery, and history survive a restart. Tests cover migrations, constraints, transactions, and concurrent inventory changes.
 

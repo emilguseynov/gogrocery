@@ -105,7 +105,7 @@ Use foreign keys, uniqueness constraints, check constraints, and indexes to enfo
 
 ### 10. Add PostgreSQL repository adapters
 
-Implement PostgreSQL repositories behind the existing interfaces, using `pgx` and `sqlc` as selected in the project specification. Keep the in-memory adapters available for fast local examples if useful, but make PostgreSQL the normal application configuration once this stage is complete.
+Implement PostgreSQL repositories behind the existing interfaces, using `pgx` as selected in the project specification. Keep the in-memory adapters available for fast local examples if useful, but make PostgreSQL the normal application configuration once this stage is complete.
 
 Repositories should map database rows to domain values. SQL and database-specific errors should not leak into HTTP handlers or business rules.
 

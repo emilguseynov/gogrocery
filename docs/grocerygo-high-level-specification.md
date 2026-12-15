@@ -315,8 +315,6 @@ deploy independent microservices.
 
   pgx                                 PostgreSQL connectivity
 
-  sqlc                                Type-safe database access
-
   Goose                               Database schema migrations
 
   Redis                               Catalog caching, cart cache, and
@@ -552,8 +550,6 @@ microservice complexity prematurely.
   Database                            PostgreSQL
 
   Database driver                     pgx
-
-  Query generation                    sqlc
 
   Migrations                          Goose
 
