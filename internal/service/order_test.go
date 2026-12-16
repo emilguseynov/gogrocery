@@ -147,7 +147,7 @@ func TestFulfillFromStock(t *testing.T) {
 	}
 	assertConfirmed(t, done, employee)
 	setupLine := orderItem(t, done, milkID)
-	if setupLine.Quantity != setupQty || setupLine.FulfilledQuantity != setupQty || setupLine.UnfulfilledQuantity != 0 || setupLine.PriceCents != setupPrice || setupLine.ProductID != milkID {
+	if setupLine.Quantity != setupQty || setupLine.FulfilledQuantity != setupQty || setupLine.PriceCents != setupPrice || setupLine.ProductID != milkID {
 		t.Fatalf("full line: %+v", setupLine)
 	}
 	if done.TotalCents != setupQty*setupPrice {
@@ -182,10 +182,10 @@ func TestFulfillFromStock(t *testing.T) {
 	eggsLine := orderItem(t, partial, eggsID)
 	assertSameProduct(t, milkLine, milkPlaced)
 	assertSameProduct(t, eggsLine, eggsPlaced)
-	if milkLine.FulfilledQuantity != inStock || milkLine.UnfulfilledQuantity != requested-inStock {
+	if milkLine.FulfilledQuantity != inStock {
 		t.Fatalf("milk quantities: %+v", milkLine)
 	}
-	if eggsLine.FulfilledQuantity != 0 || eggsLine.UnfulfilledQuantity != requested {
+	if eggsLine.FulfilledQuantity != 0 {
 		t.Fatalf("eggs quantities: %+v", eggsLine)
 	}
 	wantTotal := inStock * milkPlaced.PriceCents
@@ -219,10 +219,10 @@ func TestFulfillFromStock(t *testing.T) {
 	eggsLine = orderItem(t, stored, eggsID)
 	assertSameProduct(t, milkLine, milkPlaced)
 	assertSameProduct(t, eggsLine, eggsPlaced)
-	if stored.TotalCents != wantTotal || milkLine.FulfilledQuantity != inStock || milkLine.UnfulfilledQuantity != requested-inStock {
+	if stored.TotalCents != wantTotal || milkLine.FulfilledQuantity != inStock {
 		t.Fatalf("repeat milk: total %d line %+v", stored.TotalCents, milkLine)
 	}
-	if eggsLine.FulfilledQuantity != 0 || eggsLine.UnfulfilledQuantity != requested {
+	if eggsLine.FulfilledQuantity != 0 {
 		t.Fatalf("repeat eggs: %+v", eggsLine)
 	}
 	if got, ok := catalog.Offer(storeID, milkID); !ok || got.Quantity != 0 {
@@ -352,7 +352,7 @@ func TestFulfillConcurrentStock(t *testing.T) {
 			if line.Quantity != initial || line.PriceCents != price || line.ProductID != milkID || line.Name != orderItem(t, first, milkID).Name {
 				t.Fatalf("round %d snapshot: %+v", round, line)
 			}
-			if line.FulfilledQuantity < 0 || line.FulfilledQuantity > initial || line.UnfulfilledQuantity != initial-line.FulfilledQuantity {
+			if line.FulfilledQuantity < 0 || line.FulfilledQuantity > initial {
 				t.Fatalf("round %d quantities: %+v", round, line)
 			}
 			if len(order.Items) != 1 || order.TotalCents != line.FulfilledQuantity*price {
@@ -405,7 +405,7 @@ func TestFulfillRepeatUnderRace(t *testing.T) {
 		}
 		assertConfirmed(t, stored, employee)
 		line := orderItem(t, stored, milkID)
-		if line.ProductID != milkID || line.Name != name || line.Quantity != requested || line.PriceCents != price || line.FulfilledQuantity != requested || line.UnfulfilledQuantity != 0 {
+		if line.ProductID != milkID || line.Name != name || line.Quantity != requested || line.PriceCents != price || line.FulfilledQuantity != requested {
 			t.Fatalf("round %d line: %+v", round, line)
 		}
 		if len(stored.Items) != 1 || stored.TotalCents != requested*price {

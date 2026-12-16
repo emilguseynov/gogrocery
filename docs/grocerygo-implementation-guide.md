@@ -74,7 +74,7 @@ For the initial local build, customer identity can be supplied through a clearly
 Allow store employees to begin processing an order and inspect current inventory. For each requested product:
 
 - Fulfill up to the available requested quantity.
-- Mark the remaining quantity unfulfilled when stock is insufficient.
+- Store the fulfilled quantity. The units the store cannot supply are the requested quantity minus that number.
 - Deduct only the quantity actually fulfilled.
 - Record an inventory movement and the fulfillment result.
 - Calculate the final order total from fulfilled quantities and their applicable prices.
@@ -97,9 +97,11 @@ Document the API paths, request/response shapes, and error responses before addi
 
 ## Stage 2: Add PostgreSQL
 
+For the project tasks in this stage, step by step, see the [Stage 2 study guide](grocerygo-stage-2-study-guide.md).
+
 ### 9. Design and migrate the relational schema
 
-Use PostgreSQL as the persistent source of truth. Add Goose migrations for users, addresses, stores, memberships, categories, products, store products, carts, cart items, inventory, inventory movements, orders, order items, order status history, payments, payment transactions, and delivery records.
+Use PostgreSQL as the persistent source of truth. Add Goose migrations for users, stores, memberships, categories, products, store products, carts, cart items, inventory, inventory movements, orders, order items, order status history, payments, and payment transactions. Addresses and delivery records wait for the stage that adds those features.
 
 Use foreign keys, uniqueness constraints, check constraints, and indexes to enforce basic invariants. Do not create a product-substitution table or related fields. Keep each migration small enough to review and roll back safely where practical.
 

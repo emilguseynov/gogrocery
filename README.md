@@ -63,7 +63,7 @@ Stock and price depend on the store:
 | Downtown Market (1) | Eggs | 499 | 0 |
 | Closed Corner (3) | Milk | 299 | 4 |
 
-Eggs at Downtown Market is the zero-stock product. Its offer is active, `available` is false, and fulfillment records the whole requested quantity as unfulfilled. Nothing is substituted in its place.
+Eggs at Downtown Market is the zero-stock product. Its offer is active, `available` is false, and fulfillment leaves `fulfilledQuantity` at 0 for the whole request. Nothing is substituted in its place.
 
 `GET /stores/{id}/products` takes an optional `name` query. The match is a case-insensitive substring of the product name.
 
@@ -145,7 +145,7 @@ curl -s -X POST http://localhost:8080/orders/1/fulfillment \
   -H 'X-Dev-Employee-Id: 2'
 ```
 
-Fulfillment takes no body. For each line it supplies `min(requested, stock on hand)`, reduces stock by that amount, and sets `fulfilledQuantity` and `unfulfilledQuantity`. The order total is recalculated from fulfilled units only. This Banana line is filled in full (`fulfilledQuantity` 2, `unfulfilledQuantity` 0) and status becomes `CONFIRMED`. A second fulfillment call does not reduce stock again.
+Fulfillment takes no body. For each line it supplies `min(requested, stock on hand)`, reduces stock by that amount, and sets `fulfilledQuantity`. The order total is recalculated from fulfilled units only. This Banana line is filled in full (`fulfilledQuantity` 2 of `quantity` 2) and status becomes `CONFIRMED`. A second fulfillment call does not reduce stock again.
 
 Partial fulfillment and a zero-stock shortfall are in the second order below.
 
@@ -234,7 +234,7 @@ curl -s -X POST http://localhost:8080/orders/2/fulfillment \
   -H 'X-Dev-Employee-Id: 2'
 ```
 
-Milk is a partial fulfillment: `fulfilledQuantity` 12 and `unfulfilledQuantity` 3, and Downtown Market Milk stock becomes 0. Eggs is a total shortfall: `fulfilledQuantity` 0 and `unfulfilledQuantity` 2. No other product replaces Eggs. `totalCents` becomes 4788 (12 × 399). Status is `CONFIRMED`.
+Milk is a partial fulfillment: `quantity` 15 and `fulfilledQuantity` 12, and Downtown Market Milk stock becomes 0. Eggs is a total shortfall: `quantity` 2 and `fulfilledQuantity` 0. No other product replaces Eggs. `totalCents` becomes 4788 (12 × 399). Status is `CONFIRMED`.
 
 Record a failed payment. The order ends as `PAYMENT_FAILED` and cannot be moved to `OUT_FOR_DELIVERY` or `DELIVERED`.
 

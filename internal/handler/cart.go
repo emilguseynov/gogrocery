@@ -61,13 +61,12 @@ type cartResponse struct {
 }
 
 type orderItemResponse struct {
-	ProductID           int64       `json:"productId"`
-	Name                string      `json:"name"`
-	Unit                domain.Unit `json:"unit"`
-	Quantity            int64       `json:"quantity"`
-	FulfilledQuantity   int64       `json:"fulfilledQuantity"`
-	UnfulfilledQuantity int64       `json:"unfulfilledQuantity"`
-	PriceCents          int64       `json:"priceCents"`
+	ProductID         int64       `json:"productId"`
+	Name              string      `json:"name"`
+	Unit              domain.Unit `json:"unit"`
+	Quantity          int64       `json:"quantity"`
+	FulfilledQuantity int64       `json:"fulfilledQuantity"`
+	PriceCents        int64       `json:"priceCents"`
 }
 
 type orderStatusChangeResponse struct {
@@ -111,13 +110,12 @@ func newOrderResponse(order domain.Order) orderResponse {
 	items := make([]orderItemResponse, 0, len(order.Items))
 	for _, item := range order.Items {
 		items = append(items, orderItemResponse{
-			ProductID:           item.ProductID,
-			Name:                item.Name,
-			Unit:                item.Unit,
-			Quantity:            item.Quantity,
-			FulfilledQuantity:   item.FulfilledQuantity,
-			UnfulfilledQuantity: item.UnfulfilledQuantity,
-			PriceCents:          item.PriceCents,
+			ProductID:         item.ProductID,
+			Name:              item.Name,
+			Unit:              item.Unit,
+			Quantity:          item.Quantity,
+			FulfilledQuantity: item.FulfilledQuantity,
+			PriceCents:        item.PriceCents,
 		})
 	}
 	changes := make([]orderStatusChangeResponse, 0, len(order.StatusChanges))

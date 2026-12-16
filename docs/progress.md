@@ -2,7 +2,7 @@
 
 Track implementation against the [implementation guide](grocerygo-implementation-guide.md) and the [Stage 1 guide](grocerygo-stage-1-implementation-guide.md).
 
-**Now:** Stage 2, step 9. Stage 1 is done: errors are JSON, invalid requests change nothing, and the README shows the full flow. Schema and migrations are next.
+**Now:** Stage 2, step 9. Schema and migrations are next. Order items store fulfilled quantity; the shortfall is requested minus fulfilled.
 
 Data is in memory and resets when the process restarts. Do not add PostgreSQL, Redis, Kafka, Docker, real login, or real payment and delivery until their stages.
 
@@ -24,7 +24,7 @@ Data is in memory and resets when the process restarts. Do not add PostgreSQL, R
   - [x] Wire `POST /carts/{id}/checkout` to `Checkout`.
 - [x] **7. Order status changes.** Start at `PLACED`. One function allows only legal moves, including `CANCELLED` and `PAYMENT_FAILED`. Record who changed the status when known. `DELIVERED` cannot go back to `READY_FOR_DELIVERY`.
 - [x] **8. Store employee starts processing.** Sample employee, own store only, and only while the order is `PLACED`.
-- [x] **9. Fulfill from stock.** Fulfill up to available quantity, record the shortfall, deduct stock once, and recalculate the total from fulfilled quantities. A mutex covers the update so two requests cannot spend the same stock.
+- [x] **9. Fulfill from stock.** Fulfill up to available quantity, record how many units were supplied, deduct stock once, and recalculate the total from fulfilled quantities. A mutex covers the update so two requests cannot spend the same stock.
 - [x] **10. Simulated payment.** Success and failure are selectable. Payment status stays separate from order status. Capture and refund records reject a refund above the captured amount.
 - [x] **11. Delivery status.** Sample operator. Delivery starts only after fulfillment and payment. Each change is recorded. A delivered order stays delivered.
 - [x] **12. Consistent HTTP errors.** JSON with a short code and message. `400` invalid input, `404` missing record, `409` conflict. No internal error details.
@@ -44,7 +44,7 @@ Data is in memory and resets when the process restarts. Do not add PostgreSQL, R
 
 ## Stage 2: PostgreSQL
 
-- [ ] **9. Schema and migrations.** Goose migrations for users, addresses, stores, memberships, categories, products, store products, carts, cart items, inventory, inventory movements, orders, order items, order status history, payments, payment transactions, and delivery.
+- [ ] **9. Schema and migrations.** Goose migrations for users, addresses, stores, memberships, categories, products, store products, carts, cart items, inventory, inventory movements, orders, order items, order status history, payments, and payment transactions. Addresses and delivery records are deferred; Stage 1 has neither.
 - [ ] **10. PostgreSQL repositories.** `pgx` behind the existing interfaces. Rows map to domain values. SQL errors stay out of handlers and business rules.
 - [ ] **11. Transactional fulfillment.** Lock inventory rows, recheck stock, deduct only fulfilled quantities, write movements, recalculate the total, and commit together. A retry does not deduct stock twice.
 - [ ] **12. Persist carts and orders.** Carts, orders, payments, delivery, and history survive a restart. Tests cover migrations, constraints, transactions, and concurrent inventory changes.

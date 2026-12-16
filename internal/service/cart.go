@@ -293,10 +293,10 @@ func (s *Cart) StartProcessing(employee domain.DevEmployee, orderID int64) (doma
 	return order, nil
 }
 
-// Fulfill fills each requested line up to the stock on hand, records the
-// shortfall, and deducts that stock once. The total becomes fulfilled
-// quantity times the copied price. A STORE_PROCESSING order moves to
-// CONFIRMED with the employee id as the actor. A later call does not deduct again.
+// Fulfill fills each requested line up to the stock on hand and deducts that
+// stock once. The total becomes fulfilled quantity times the copied price.
+// A STORE_PROCESSING order moves to CONFIRMED with the employee id as the actor.
+// A later call does not deduct again.
 func (s *Cart) Fulfill(employee domain.DevEmployee, orderID int64) (domain.Order, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -322,7 +322,6 @@ func (s *Cart) Fulfill(employee domain.DevEmployee, orderID int64) (domain.Order
 			return domain.Order{}, ErrInsufficientStock
 		}
 		item.FulfilledQuantity = fulfilled
-		item.UnfulfilledQuantity = item.Quantity - fulfilled
 		total += fulfilled * item.PriceCents
 	}
 	order.Items = items

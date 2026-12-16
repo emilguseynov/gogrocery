@@ -163,7 +163,7 @@ func TestFulfillHTTP(t *testing.T) {
 	if setupBody.Status != domain.OrderConfirmed || setupBody.TotalCents != setupQty*setupPrice || len(setupBody.Items) != 1 {
 		t.Fatalf("setup fulfill: %+v", setupBody)
 	}
-	if setupBody.Items[0].FulfilledQuantity != setupQty || setupBody.Items[0].UnfulfilledQuantity != 0 || setupBody.Items[0].Quantity != setupQty {
+	if setupBody.Items[0].FulfilledQuantity != setupQty || setupBody.Items[0].Quantity != setupQty {
 		t.Fatalf("setup line: %+v", setupBody.Items[0])
 	}
 	if got, ok := catalog.Offer(storeID, milkID); !ok || got.Quantity != inStock {
@@ -187,7 +187,7 @@ func TestFulfillHTTP(t *testing.T) {
 		t.Fatalf("response items: %+v", body.Items)
 	}
 	item := body.Items[0]
-	if item.ProductID != milkID || item.Name != name || item.Quantity != requested || item.PriceCents != price || item.FulfilledQuantity != inStock || item.UnfulfilledQuantity != requested-inStock {
+	if item.ProductID != milkID || item.Name != name || item.Quantity != requested || item.PriceCents != price || item.FulfilledQuantity != inStock {
 		t.Fatalf("response line: %+v", item)
 	}
 	if len(body.StatusChanges) != 3 {
@@ -220,7 +220,7 @@ func TestFulfillHTTP(t *testing.T) {
 			t.Fatalf("repeat response: %+v", repeated)
 		}
 		line := repeated.Items[0]
-		if line.ProductID != milkID || line.Quantity != requested || line.FulfilledQuantity != inStock || line.UnfulfilledQuantity != requested-inStock || line.PriceCents != price {
+		if line.ProductID != milkID || line.Quantity != requested || line.FulfilledQuantity != inStock || line.PriceCents != price {
 			t.Fatalf("repeat line: %+v", line)
 		}
 	}
@@ -249,12 +249,11 @@ type fulfilledOrderResponse struct {
 }
 
 type fulfilledItemResponse struct {
-	ProductID           int64  `json:"productId"`
-	Name                string `json:"name"`
-	Quantity            int64  `json:"quantity"`
-	FulfilledQuantity   int64  `json:"fulfilledQuantity"`
-	UnfulfilledQuantity int64  `json:"unfulfilledQuantity"`
-	PriceCents          int64  `json:"priceCents"`
+	ProductID         int64  `json:"productId"`
+	Name              string `json:"name"`
+	Quantity          int64  `json:"quantity"`
+	FulfilledQuantity int64  `json:"fulfilledQuantity"`
+	PriceCents        int64  `json:"priceCents"`
 }
 
 func placeHTTPLine(t *testing.T, mux *http.ServeMux, storeID, productID, quantity int64) orderResponse {

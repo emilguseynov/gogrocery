@@ -103,8 +103,9 @@ while the store verifies actual availability during order processing.
 -   The system checks available stock.
 -   The system fulfills the originally requested product where stock is
     available.
--   The system may partially fulfill the requested quantity or mark the
-    unavailable quantity unfulfilled.
+-   The system may partially fulfill the requested quantity. The units
+    it cannot supply are the requested quantity minus the fulfilled
+    quantity.
 -   Inventory changes are recorded with an audit trail.
 -   Inventory updates and corresponding movement records are committed
     transactionally.

@@ -98,14 +98,14 @@ func nextForwardStatus(from OrderStatus) OrderStatus {
 }
 
 // OrderItem is the product the customer requested, with its price at checkout.
-// Quantity stays the requested amount. FulfilledQuantity and UnfulfilledQuantity
-// record how many of those units the store supplied and how many it could not.
+// Quantity stays the requested amount. FulfilledQuantity is how many of those
+// units the store supplied. It stays 0 until the order is confirmed. After
+// confirmation, the shortfall is Quantity minus FulfilledQuantity.
 type OrderItem struct {
-	ProductID           int64
-	Name                string
-	Unit                Unit
-	Quantity            int64
-	FulfilledQuantity   int64
-	UnfulfilledQuantity int64
-	PriceCents          int64
+	ProductID         int64
+	Name              string
+	Unit              Unit
+	Quantity          int64
+	FulfilledQuantity int64
+	PriceCents        int64
 }

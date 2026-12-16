@@ -69,11 +69,11 @@ Add an endpoint to start processing an order. For this stage, use a sample emplo
 
 ### 9. Fulfill what is in stock
 
-For each requested product, fulfill as many units as are currently in stock, up to the requested amount. Reduce stock by that amount. Record the fulfilled and unfulfilled quantities. Do not replace an unavailable product with another one.
+For each requested product, fulfill as many units as are currently in stock, up to the requested amount. Reduce stock by that amount. Record the fulfilled quantity. Do not replace an unavailable product with another one.
 
 Recalculate the order total using only fulfilled quantities. Update stock, order items, total, and status together. Protect this operation with a mutex so two requests cannot spend the same stock. Make sure a repeated request does not reduce stock twice.
 
-**Check:** If the customer requests five units and only three are in stock, the order shows three fulfilled and two unfulfilled, and stock becomes zero.
+**Check:** If the customer requests five units and only three are in stock, the order shows five requested and three fulfilled, and stock becomes zero.
 
 ### 10. Simulate payment
 
