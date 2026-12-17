@@ -1,6 +1,7 @@
 package repository
 
 import (
+	"context"
 	"sync"
 
 	"gogrocery/internal/domain"
@@ -43,38 +44,53 @@ func NewSampleCatalog() *SampleCatalog {
 	}
 }
 
-func (c *SampleCatalog) Stores() []domain.Store {
-	return c.stores
+func (c *SampleCatalog) Stores(ctx context.Context) ([]domain.Store, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	return c.stores, nil
 }
 
-func (c *SampleCatalog) Store(id int64) (domain.Store, bool) {
+func (c *SampleCatalog) Store(ctx context.Context, id int64) (domain.Store, bool, error) {
+	if err := ctx.Err(); err != nil {
+		return domain.Store{}, false, err
+	}
 	for _, store := range c.stores {
 		if store.ID == id {
-			return store, true
+			return store, true, nil
 		}
 	}
-	return domain.Store{}, false
+	return domain.Store{}, false, nil
 }
 
-func (c *SampleCatalog) Product(id int64) (domain.Product, bool) {
+func (c *SampleCatalog) Product(ctx context.Context, id int64) (domain.Product, bool, error) {
+	if err := ctx.Err(); err != nil {
+		return domain.Product{}, false, err
+	}
 	for _, product := range c.products {
 		if product.ID == id {
-			return product, true
+			return product, true, nil
 		}
 	}
-	return domain.Product{}, false
+	return domain.Product{}, false, nil
 }
 
-func (c *SampleCatalog) Category(id int64) (domain.Category, bool) {
+func (c *SampleCatalog) Category(ctx context.Context, id int64) (domain.Category, bool, error) {
+	if err := ctx.Err(); err != nil {
+		return domain.Category{}, false, err
+	}
 	for _, category := range c.categories {
 		if category.ID == id {
-			return category, true
+			return category, true, nil
 		}
 	}
-	return domain.Category{}, false
+	return domain.Category{}, false, nil
 }
 
-func (c *SampleCatalog) OffersByStore(storeID int64) []domain.StoreOffer {
+func (c *SampleCatalog) OffersByStore(ctx context.Context, storeID int64) ([]domain.StoreOffer, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
@@ -84,20 +100,23 @@ func (c *SampleCatalog) OffersByStore(storeID int64) []domain.StoreOffer {
 			offers = append(offers, offer)
 		}
 	}
-	return offers
+	return offers, nil
 }
 
 // SetOfferQuantity sets the current stock for one store product.
 // It returns false when that offer does not exist.
-func (c *SampleCatalog) SetOfferQuantity(storeID, productID, quantity int64) bool {
+func (c *SampleCatalog) SetOfferQuantity(ctx context.Context, storeID, productID, quantity int64) (bool, error) {
+	if err := ctx.Err(); err != nil {
+		return false, err
+	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
 	for i := range c.offers {
 		if c.offers[i].StoreID == storeID && c.offers[i].ProductID == productID {
 			c.offers[i].Quantity = quantity
-			return true
+			return true, nil
 		}
 	}
-	return false
+	return false, nil
 }

@@ -2,7 +2,7 @@
 
 Track implementation against the [implementation guide](grocerygo-implementation-guide.md) and the [Stage 1 guide](grocerygo-stage-1-implementation-guide.md).
 
-**Now:** Stage 2, step 9. Schema files are written. Next is applying the migrations and seeding Stage 1 data. One payment per order; captures and refunds are payment transactions.
+**Now:** Stage 2, step 10. PostgreSQL repositories. Catalog methods take a context and return an error. Next is mapping store, product, category, and offer rows in the pgx adapter.
 
 Data is in memory and resets when the process restarts. Do not add PostgreSQL, Gin, Redis, Kafka, Docker, real login, or real payment and delivery until their stages. Gin is required after PostgreSQL.
 
@@ -44,8 +44,9 @@ Data is in memory and resets when the process restarts. Do not add PostgreSQL, G
 
 ## Stage 2: PostgreSQL
 
-- [ ] **9. Schema and migrations.** Goose migrations for users, addresses, stores, memberships, categories, products, store products, carts, cart items, inventory, inventory movements, orders, order items, order status history, payments, and payment transactions. Addresses and delivery records are deferred; Stage 1 has neither.
+- [x] **9. Schema and migrations.** Goose migrations for users, addresses, stores, memberships, categories, products, store products, carts, cart items, inventory, inventory movements, orders, order items, order status history, payments, and payment transactions. Addresses and delivery records are deferred; Stage 1 has neither. Seed is `seeds/stage1.sql`.
 - [ ] **10. PostgreSQL repositories.** `pgx` behind the existing interfaces. Rows map to domain values. SQL errors stay out of handlers and business rules.
+  - [x] Catalog methods take a context and return an error. The in-memory catalog, services, and handlers pass the request context. A repository failure is HTTP 500 with no internal details.
 - [ ] **11. Transactional fulfillment.** Lock inventory rows, recheck stock, deduct only fulfilled quantities, write movements, recalculate the total, and commit together. A retry does not deduct stock twice.
 - [ ] **12. Persist carts and orders.** Carts, orders, payments, delivery, and history survive a restart. Tests cover migrations, constraints, transactions, and concurrent inventory changes.
 

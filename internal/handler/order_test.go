@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
@@ -149,8 +150,8 @@ func TestFulfillHTTP(t *testing.T) {
 	const requested int64 = 5
 	const inStock int64 = 3
 
-	milk, ok := catalog.Offer(storeID, milkID)
-	if !ok || milk.Quantity <= inStock {
+	milk := mustOffer(t, catalog, storeID, milkID)
+	if milk.Quantity <= inStock {
 		t.Fatalf("milk offer: %+v", milk)
 	}
 	setupQty := milk.Quantity - inStock
@@ -166,7 +167,7 @@ func TestFulfillHTTP(t *testing.T) {
 	if setupBody.Items[0].FulfilledQuantity != setupQty || setupBody.Items[0].Quantity != setupQty {
 		t.Fatalf("setup line: %+v", setupBody.Items[0])
 	}
-	if got, ok := catalog.Offer(storeID, milkID); !ok || got.Quantity != inStock {
+	if got := mustOffer(t, catalog, storeID, milkID); got.Quantity != inStock {
 		t.Fatalf("stock left: got %+v, want %d", got, inStock)
 	}
 
@@ -197,7 +198,7 @@ func TestFulfillHTTP(t *testing.T) {
 	if last.From != domain.OrderStoreProcessing || last.To != domain.OrderConfirmed || last.Actor != employeeID {
 		t.Fatalf("response last change: %+v", last)
 	}
-	if got, ok := catalog.Offer(storeID, milkID); !ok || got.Quantity != 0 {
+	if got := mustOffer(t, catalog, storeID, milkID); got.Quantity != 0 {
 		t.Fatalf("milk stock: got %+v", got)
 	}
 	stored := storedOrder(t, orders, placed.ID)
@@ -224,7 +225,7 @@ func TestFulfillHTTP(t *testing.T) {
 			t.Fatalf("repeat line: %+v", line)
 		}
 	}
-	if got, ok := catalog.Offer(storeID, milkID); !ok || got.Quantity != 0 {
+	if got := mustOffer(t, catalog, storeID, milkID); got.Quantity != 0 {
 		t.Fatalf("repeat stock: got %+v", got)
 	}
 	stored = storedOrder(t, orders, placed.ID)
@@ -234,7 +235,7 @@ func TestFulfillHTTP(t *testing.T) {
 
 	miss := postEmployee(t, mux, "/orders/"+itoa(placed.ID)+"/fulfillment", "")
 	assertErrorBody(t, miss, http.StatusBadRequest, codeInvalidRequest)
-	if got, ok := catalog.Offer(storeID, milkID); !ok || got.Quantity != 0 {
+	if got := mustOffer(t, catalog, storeID, milkID); got.Quantity != 0 {
 		t.Fatalf("stock after missing employee: got %+v", got)
 	}
 }
@@ -279,6 +280,18 @@ func newFulfillMux() (*http.ServeMux, *repository.OrderMemory, *service.Catalog)
 	mux := http.NewServeMux()
 	h.Register(mux)
 	return mux, orders, &catalog
+}
+
+func mustOffer(t *testing.T, catalog *service.Catalog, storeID, productID int64) domain.StoreOffer {
+	t.Helper()
+	offer, ok, err := catalog.Offer(context.Background(), storeID, productID)
+	if err != nil {
+		t.Fatalf("offer store %d product %d: %v", storeID, productID, err)
+	}
+	if !ok {
+		t.Fatalf("offer store %d product %d: missing", storeID, productID)
+	}
+	return offer
 }
 
 func postEmployee(t *testing.T, mux *http.ServeMux, path, employeeID string) *httptest.ResponseRecorder {

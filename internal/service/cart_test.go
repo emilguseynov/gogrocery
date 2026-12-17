@@ -1,6 +1,7 @@
 package service
 
 import (
+	"context"
 	"errors"
 	"strconv"
 	"testing"
@@ -14,7 +15,7 @@ func TestOpen(t *testing.T) {
 	carts := repository.NewCartMemory()
 	svc := NewCart(carts, repository.NewOrderMemory(), &catalog)
 
-	first, err := svc.Open(domain.DevCustomerID, 2)
+	first, err := svc.Open(context.Background(), domain.DevCustomerID, 2)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -25,7 +26,7 @@ func TestOpen(t *testing.T) {
 		t.Fatalf("new cart items: %+v", first.Items)
 	}
 
-	second, err := svc.Open(domain.DevCustomerID, 2)
+	second, err := svc.Open(context.Background(), domain.DevCustomerID, 2)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -33,14 +34,14 @@ func TestOpen(t *testing.T) {
 		t.Fatalf("second open id: got %d, want %d", second.ID, first.ID)
 	}
 
-	if _, err := svc.AddItem(domain.DevCustomerID, first.ID, 1, 2); err != nil {
+	if _, err := svc.AddItem(context.Background(), domain.DevCustomerID, first.ID, 1, 2); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := svc.Checkout(domain.DevCustomerID, first.ID); err != nil {
+	if _, err := svc.Checkout(context.Background(), domain.DevCustomerID, first.ID); err != nil {
 		t.Fatal(err)
 	}
 
-	again, err := svc.Open(domain.DevCustomerID, 2)
+	again, err := svc.Open(context.Background(), domain.DevCustomerID, 2)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -51,10 +52,10 @@ func TestOpen(t *testing.T) {
 		t.Fatalf("cart after checkout: %+v", again.Items)
 	}
 
-	if _, err := svc.Open(domain.DevCustomerID, 3); !errors.Is(err, ErrStoreNotFound) {
+	if _, err := svc.Open(context.Background(), domain.DevCustomerID, 3); !errors.Is(err, ErrStoreNotFound) {
 		t.Fatalf("inactive store: got %v", err)
 	}
-	if _, err := svc.Open(domain.DevCustomerID, 99); !errors.Is(err, ErrStoreNotFound) {
+	if _, err := svc.Open(context.Background(), domain.DevCustomerID, 99); !errors.Is(err, ErrStoreNotFound) {
 		t.Fatalf("missing store: got %v", err)
 	}
 }
@@ -64,18 +65,18 @@ func TestView(t *testing.T) {
 	carts := repository.NewCartMemory()
 	svc := NewCart(carts, repository.NewOrderMemory(), &catalog)
 
-	cart, err := svc.Open(domain.DevCustomerID, 1)
+	cart, err := svc.Open(context.Background(), domain.DevCustomerID, 1)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := svc.AddItem(domain.DevCustomerID, cart.ID, 1, 2); err != nil {
+	if _, err := svc.AddItem(context.Background(), domain.DevCustomerID, cart.ID, 1, 2); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := svc.AddItem(domain.DevCustomerID, cart.ID, 3, 1); err != nil {
+	if _, err := svc.AddItem(context.Background(), domain.DevCustomerID, cart.ID, 3, 1); err != nil {
 		t.Fatal(err)
 	}
 
-	view, err := svc.View(domain.DevCustomerID, cart.ID)
+	view, err := svc.View(context.Background(), domain.DevCustomerID, cart.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -102,7 +103,7 @@ func TestView(t *testing.T) {
 		t.Fatalf("eggs: %+v", eggs)
 	}
 
-	if _, err := svc.View(domain.DevCustomerID+1, cart.ID); err == nil {
+	if _, err := svc.View(context.Background(), domain.DevCustomerID+1, cart.ID); err == nil {
 		t.Fatal("other customer viewed the cart")
 	} else {
 		var notOwned CartNotOwnedError
@@ -117,11 +118,11 @@ func TestSetQuantity(t *testing.T) {
 	carts := repository.NewCartMemory()
 	svc := NewCart(carts, repository.NewOrderMemory(), &catalog)
 
-	cart, err := svc.Open(domain.DevCustomerID, 2)
+	cart, err := svc.Open(context.Background(), domain.DevCustomerID, 2)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := svc.AddItem(domain.DevCustomerID, cart.ID, 1, 2); err != nil {
+	if _, err := svc.AddItem(context.Background(), domain.DevCustomerID, cart.ID, 1, 2); err != nil {
 		t.Fatal(err)
 	}
 
@@ -169,7 +170,7 @@ func TestAddItem(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	cart, err := svc.AddItem(domain.DevCustomerID, created.ID, 1, 2)
+	cart, err := svc.AddItem(context.Background(), domain.DevCustomerID, created.ID, 1, 2)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -177,7 +178,7 @@ func TestAddItem(t *testing.T) {
 		t.Fatalf("first add: %+v", cart.Items)
 	}
 
-	cart, err = svc.AddItem(domain.DevCustomerID, created.ID, 1, 3)
+	cart, err = svc.AddItem(context.Background(), domain.DevCustomerID, created.ID, 1, 3)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -186,20 +187,20 @@ func TestAddItem(t *testing.T) {
 	}
 
 	want := storedItems(t, &svc, created.ID)
-	if _, err := svc.AddItem(domain.DevCustomerID, created.ID, 3, 1); !errors.Is(err, ErrProductNotInStore) {
+	if _, err := svc.AddItem(context.Background(), domain.DevCustomerID, created.ID, 3, 1); !errors.Is(err, ErrProductNotInStore) {
 		t.Fatalf("product from another store: got %v", err)
 	}
 	assertStoredItems(t, &svc, created.ID, want)
-	if _, err := svc.AddItem(domain.DevCustomerID, created.ID, 1, 0); !errors.Is(err, ErrInvalidQuantity) {
+	if _, err := svc.AddItem(context.Background(), domain.DevCustomerID, created.ID, 1, 0); !errors.Is(err, ErrInvalidQuantity) {
 		t.Fatalf("zero quantity: got %v", err)
 	}
 	assertStoredItems(t, &svc, created.ID, want)
-	if _, err := svc.AddItem(domain.DevCustomerID, created.ID, 1, -3); !errors.Is(err, ErrInvalidQuantity) {
+	if _, err := svc.AddItem(context.Background(), domain.DevCustomerID, created.ID, 1, -3); !errors.Is(err, ErrInvalidQuantity) {
 		t.Fatalf("negative quantity: got %v", err)
 	}
 	assertStoredItems(t, &svc, created.ID, want)
 	var notOwned CartNotOwnedError
-	if _, err := svc.AddItem(domain.DevCustomerID+1, created.ID, 1, 1); !errors.As(err, &notOwned) {
+	if _, err := svc.AddItem(context.Background(), domain.DevCustomerID+1, created.ID, 1, 1); !errors.As(err, &notOwned) {
 		t.Fatalf("other customer: got %v", err)
 	}
 	assertStoredItems(t, &svc, created.ID, want)
@@ -237,10 +238,10 @@ func TestRemoveItem(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := svc.AddItem(domain.DevCustomerID, created.ID, 1, 2); err != nil {
+	if _, err := svc.AddItem(context.Background(), domain.DevCustomerID, created.ID, 1, 2); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := svc.AddItem(domain.DevCustomerID, created.ID, 2, 1); err != nil {
+	if _, err := svc.AddItem(context.Background(), domain.DevCustomerID, created.ID, 2, 1); err != nil {
 		t.Fatal(err)
 	}
 
@@ -277,15 +278,15 @@ func TestCheckout(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := svc.Checkout(domain.DevCustomerID, created.ID); !errors.Is(err, ErrEmptyCart) {
+	if _, err := svc.Checkout(context.Background(), domain.DevCustomerID, created.ID); !errors.Is(err, ErrEmptyCart) {
 		t.Fatalf("empty cart: got %v", err)
 	}
 
-	if _, err := svc.AddItem(domain.DevCustomerID, created.ID, 1, 2); err != nil {
+	if _, err := svc.AddItem(context.Background(), domain.DevCustomerID, created.ID, 1, 2); err != nil {
 		t.Fatal(err)
 	}
 
-	order, err := svc.Checkout(domain.DevCustomerID, created.ID)
+	order, err := svc.Checkout(context.Background(), domain.DevCustomerID, created.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -319,7 +320,7 @@ func TestCheckout(t *testing.T) {
 	if len(cart.Items) != 0 {
 		t.Fatalf("cart after checkout: %+v", cart.Items)
 	}
-	if _, err := svc.Checkout(domain.DevCustomerID, created.ID); !errors.Is(err, ErrEmptyCart) {
+	if _, err := svc.Checkout(context.Background(), domain.DevCustomerID, created.ID); !errors.Is(err, ErrEmptyCart) {
 		t.Fatalf("second checkout: got %v", err)
 	}
 }

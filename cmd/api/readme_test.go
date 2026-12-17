@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -129,18 +130,31 @@ func TestReadmeSampleDataAndIdentities(t *testing.T) {
 	}
 
 	catalog := repository.NewSampleCatalog()
-	for _, store := range catalog.Stores() {
+	stores, err := catalog.Stores(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, store := range stores {
 		if !strings.Contains(readme, store.Name) {
 			t.Errorf("README does not list sample store %q (id %d)", store.Name, store.ID)
 		}
 	}
 
 	zeroStock := ""
-	for _, store := range catalog.Stores() {
-		for _, offer := range catalog.OffersByStore(store.ID) {
+	for _, store := range stores {
+		offers, err := catalog.OffersByStore(context.Background(), store.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, offer := range offers {
 			if offer.Active && offer.Quantity == 0 {
-				product, _ := catalog.Product(offer.ProductID)
-				zeroStock = product.Name
+				product, ok, err := catalog.Product(context.Background(), offer.ProductID)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if ok {
+					zeroStock = product.Name
+				}
 			}
 		}
 	}

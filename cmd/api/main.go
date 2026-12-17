@@ -13,9 +13,22 @@ import (
 	"gogrocery/internal/handler"
 	"gogrocery/internal/repository"
 	"gogrocery/internal/service"
+
+	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 func main() {
+	os.Exit(run())
+}
+
+func run() int {
+	pool, err := openPool(os.Getenv("DATABASE_URL"))
+	if err != nil {
+		slog.Error("database", "err", err)
+		return 1
+	}
+	defer pool.Close()
+
 	repo := repository.NewSampleCatalog()
 	catalog := service.NewCatalog(repo)
 	cartRepo := repository.NewCartMemory()
@@ -26,7 +39,7 @@ func main() {
 	paymentHandler := handler.NewPayment(&paymentService)
 	deliveryService := service.NewDelivery(orderRepo)
 	deliveryHandler := handler.NewDelivery(&deliveryService)
-	handler := handler.NewCatalog(&catalog)
+	catalogHandler := handler.NewCatalog(&catalog)
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
@@ -35,7 +48,7 @@ func main() {
 		_, _ = w.Write([]byte(`{"status":"ok"}`))
 	})
 
-	handler.Register(mux)
+	catalogHandler.Register(mux)
 	cartHandler.Register(mux)
 	paymentHandler.Register(mux)
 	deliveryHandler.Register(mux)
@@ -63,14 +76,37 @@ func main() {
 	case err := <-errCh:
 		if err != nil && !errors.Is(err, http.ErrServerClosed) {
 			slog.Error("server stopped", "err", err)
-			os.Exit(1)
+			return 1
 		}
 	case <-ctx.Done():
 		shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 		if err := server.Shutdown(shutdownCtx); err != nil {
 			slog.Error("shutdown failed", "err", err)
-			os.Exit(1)
+			return 1
 		}
 	}
+	return 0
+}
+
+func openPool(databaseURL string) (*pgxpool.Pool, error) {
+	if databaseURL == "" {
+		return nil, errors.New("DATABASE_URL is not set")
+	}
+	if _, err := pgxpool.ParseConfig(databaseURL); err != nil {
+		return nil, errors.New("DATABASE_URL is invalid")
+	}
+
+	pool, err := pgxpool.New(context.Background(), databaseURL)
+	if err != nil {
+		return nil, errors.New("database pool could not be created")
+	}
+
+	pingCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := pool.Ping(pingCtx); err != nil {
+		pool.Close()
+		return nil, errors.New("database unreachable")
+	}
+	return pool, nil
 }

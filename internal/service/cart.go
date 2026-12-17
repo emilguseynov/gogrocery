@@ -1,6 +1,7 @@
 package service
 
 import (
+	"context"
 	"errors"
 	"strconv"
 	"sync"
@@ -79,8 +80,8 @@ func (s *Cart) Active(customerID, storeID int64) (domain.Cart, error) {
 // Open returns the customer's active cart for the store.
 // It creates an empty cart when none exists. Checkout keeps the cart
 // and only clears its lines, so a later open returns that same cart.
-func (s *Cart) Open(customerID, storeID int64) (domain.Cart, error) {
-	if _, err := s.catalog.Store(storeID); err != nil {
+func (s *Cart) Open(ctx context.Context, customerID, storeID int64) (domain.Cart, error) {
+	if _, err := s.catalog.Store(ctx, storeID); err != nil {
 		return domain.Cart{}, err
 	}
 
@@ -112,12 +113,12 @@ func (s *Cart) Get(customerID, cartID int64) (domain.Cart, error) {
 }
 
 // View returns the customer's cart with current catalog prices and a total.
-func (s *Cart) View(customerID, cartID int64) (CartView, error) {
+func (s *Cart) View(ctx context.Context, customerID, cartID int64) (CartView, error) {
 	cart, err := s.Get(customerID, cartID)
 	if err != nil {
 		return CartView{}, err
 	}
-	lines, total, err := s.priceLines(cart)
+	lines, total, err := s.priceLines(ctx, cart)
 	if err != nil {
 		return CartView{}, err
 	}
@@ -132,15 +133,21 @@ func (s *Cart) View(customerID, cartID int64) (CartView, error) {
 
 // priceLines reads every cart line against the current catalog.
 // View and checkout both use it, so a line is priced in one place.
-func (s *Cart) priceLines(cart domain.Cart) ([]CartLine, int64, error) {
+func (s *Cart) priceLines(ctx context.Context, cart domain.Cart) ([]CartLine, int64, error) {
 	lines := make([]CartLine, 0, len(cart.Items))
 	var total int64
 	for _, item := range cart.Items {
-		offer, ok := s.catalog.Offer(cart.StoreID, item.ProductID)
+		offer, ok, err := s.catalog.Offer(ctx, cart.StoreID, item.ProductID)
+		if err != nil {
+			return nil, 0, err
+		}
 		if !ok {
 			return nil, 0, ErrProductNotInStore
 		}
-		product, ok := s.catalog.Product(item.ProductID)
+		product, ok, err := s.catalog.Product(ctx, item.ProductID)
+		if err != nil {
+			return nil, 0, err
+		}
 		if !ok {
 			return nil, 0, ErrProductNotInStore
 		}
@@ -158,7 +165,7 @@ func (s *Cart) priceLines(cart domain.Cart) ([]CartLine, int64, error) {
 }
 
 // AddItem adds a product to the customer's cart.
-func (s *Cart) AddItem(customerID, cartID, productID, quantity int64) (domain.Cart, error) {
+func (s *Cart) AddItem(ctx context.Context, customerID, cartID, productID, quantity int64) (domain.Cart, error) {
 	if err := positiveQuantity(quantity); err != nil {
 		return domain.Cart{}, err
 	}
@@ -166,7 +173,11 @@ func (s *Cart) AddItem(customerID, cartID, productID, quantity int64) (domain.Ca
 	if err != nil {
 		return domain.Cart{}, err
 	}
-	if _, ok := s.catalog.Offer(cart.StoreID, productID); !ok {
+	_, ok, err := s.catalog.Offer(ctx, cart.StoreID, productID)
+	if err != nil {
+		return domain.Cart{}, err
+	}
+	if !ok {
 		return domain.Cart{}, ErrProductNotInStore
 	}
 
@@ -215,13 +226,13 @@ func (s *Cart) RemoveItem(customerID, cartID, productID int64) (domain.Cart, err
 // Checkout turns the customer's cart into an order.
 // Prices and product details are copied from the catalog at this moment.
 // The cart stays, with its lines cleared, so the same cart can be filled again.
-func (s *Cart) Checkout(customerID, cartID int64) (domain.Order, error) {
+func (s *Cart) Checkout(ctx context.Context, customerID, cartID int64) (domain.Order, error) {
 	cart, err := s.Get(customerID, cartID)
 	if err != nil {
 		return domain.Order{}, err
 	}
 
-	order, err := s.orderFromCart(cart)
+	order, err := s.orderFromCart(ctx, cart)
 	if err != nil {
 		return domain.Order{}, err
 	}
@@ -237,15 +248,15 @@ func (s *Cart) Checkout(customerID, cartID int64) (domain.Order, error) {
 }
 
 // orderFromCart copies priced lines into an order snapshot.
-func (s *Cart) orderFromCart(cart domain.Cart) (domain.Order, error) {
+func (s *Cart) orderFromCart(ctx context.Context, cart domain.Cart) (domain.Order, error) {
 	if len(cart.Items) == 0 {
 		return domain.Order{}, ErrEmptyCart
 	}
-	if _, err := s.catalog.Store(cart.StoreID); err != nil {
+	if _, err := s.catalog.Store(ctx, cart.StoreID); err != nil {
 		return domain.Order{}, err
 	}
 
-	lines, total, err := s.priceLines(cart)
+	lines, total, err := s.priceLines(ctx, cart)
 	if err != nil {
 		return domain.Order{}, err
 	}
@@ -299,7 +310,7 @@ func (s *Cart) StartProcessing(employee domain.DevEmployee, orderID int64) (doma
 // A STORE_PROCESSING order moves to CONFIRMED with the employee id as the actor.
 // When that total would be zero, the order and the stock stay as they are.
 // A later call does not deduct again.
-func (s *Cart) Fulfill(employee domain.DevEmployee, orderID int64) (domain.Order, error) {
+func (s *Cart) Fulfill(ctx context.Context, employee domain.DevEmployee, orderID int64) (domain.Order, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -319,14 +330,24 @@ func (s *Cart) Fulfill(employee domain.DevEmployee, orderID int64) (domain.Order
 	planned := make([]int64, len(items))
 	var total int64
 	for i := range items {
-		planned[i] = availableFulfillment(s.catalog, order.StoreID, items[i].ProductID, items[i].Quantity)
+		planned[i], err = availableFulfillment(ctx, s.catalog, order.StoreID, items[i].ProductID, items[i].Quantity)
+		if err != nil {
+			return domain.Order{}, err
+		}
 		total += planned[i] * items[i].PriceCents
 	}
 	if total <= 0 {
 		return domain.Order{}, ErrNothingToFulfill
 	}
 	for i := range items {
-		if planned[i] > 0 && !s.catalog.Deduct(order.StoreID, items[i].ProductID, planned[i]) {
+		if planned[i] == 0 {
+			continue
+		}
+		ok, err := s.catalog.Deduct(ctx, order.StoreID, items[i].ProductID, planned[i])
+		if err != nil {
+			return domain.Order{}, err
+		}
+		if !ok {
 			return domain.Order{}, ErrInsufficientStock
 		}
 		items[i].FulfilledQuantity = planned[i]
@@ -343,18 +364,21 @@ func (s *Cart) Fulfill(employee domain.DevEmployee, orderID int64) (domain.Order
 }
 
 // availableFulfillment is how many requested units current stock can supply.
-func availableFulfillment(catalog *Catalog, storeID, productID, requested int64) int64 {
+func availableFulfillment(ctx context.Context, catalog *Catalog, storeID, productID, requested int64) (int64, error) {
 	if requested <= 0 {
-		return 0
+		return 0, nil
 	}
-	offer, ok := catalog.Offer(storeID, productID)
+	offer, ok, err := catalog.Offer(ctx, storeID, productID)
+	if err != nil {
+		return 0, err
+	}
 	if !ok || offer.Quantity <= 0 {
-		return 0
+		return 0, nil
 	}
 	if requested < offer.Quantity {
-		return requested
+		return requested, nil
 	}
-	return offer.Quantity
+	return offer.Quantity, nil
 }
 
 func (s *Cart) save(cart domain.Cart) (domain.Cart, error) {

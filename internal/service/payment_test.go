@@ -1,6 +1,7 @@
 package service
 
 import (
+	"context"
 	"errors"
 	"strconv"
 	"testing"
@@ -22,12 +23,12 @@ func TestPaySuccessAndFailure(t *testing.T) {
 	const requested int64 = 5
 	const inStock int64 = 3
 
-	milk, ok := cart.catalog.Offer(storeID, milkID)
-	if !ok || milk.Quantity <= inStock {
+	milk := mustOffer(t, cart.catalog, storeID, milkID)
+	if milk.Quantity <= inStock {
 		t.Fatalf("milk offer: %+v", milk)
 	}
 	confirmOrder(t, cart, employee, domain.CartItem{ProductID: milkID, Quantity: milk.Quantity - inStock})
-	if got, ok := cart.catalog.Offer(storeID, milkID); !ok || got.Quantity != inStock {
+	if got := mustOffer(t, cart.catalog, storeID, milkID); got.Quantity != inStock {
 		t.Fatalf("stock left: got %+v, want %d", got, inStock)
 	}
 
@@ -268,7 +269,7 @@ func newPayFixture(t *testing.T) (*Cart, *Payment, *repository.OrderMemory) {
 func confirmOrder(t *testing.T, cart *Cart, employee domain.DevEmployee, items ...domain.CartItem) domain.Order {
 	t.Helper()
 	started := startProcessing(t, cart, employee, employee.StoreID, items...)
-	done, err := cart.Fulfill(employee, started.ID)
+	done, err := cart.Fulfill(context.Background(), employee, started.ID)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -2,6 +2,7 @@ package handler
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"strconv"
 
@@ -38,7 +39,11 @@ func newStoreResponse(store domain.Store) storeResponse {
 }
 
 func (h *Catalog) ListStores(w http.ResponseWriter, r *http.Request) {
-	stores := h.service.ActiveStores()
+	stores, err := h.service.ActiveStores(r.Context())
+	if err != nil {
+		writeCatalogError(w, err)
+		return
+	}
 
 	response := make([]storeResponse, 0, len(stores))
 
@@ -59,9 +64,9 @@ func (h *Catalog) Store(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	store, err := h.service.Store(id)
+	store, err := h.service.Store(r.Context(), id)
 	if err != nil {
-		writeError(w, http.StatusNotFound, errorCodeNotFound, "No store with this id")
+		writeCatalogError(w, err)
 		return
 	}
 
@@ -99,9 +104,9 @@ func (h *Catalog) ListStoreProducts(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	products, err := h.service.StoreProducts(id, r.URL.Query().Get("name"))
+	products, err := h.service.StoreProducts(r.Context(), id, r.URL.Query().Get("name"))
 	if err != nil {
-		writeError(w, http.StatusNotFound, errorCodeNotFound, "No store with this id")
+		writeCatalogError(w, err)
 		return
 	}
 
@@ -139,6 +144,14 @@ func writeJSON(w http.ResponseWriter, status int, value any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(value)
+}
+
+func writeCatalogError(w http.ResponseWriter, err error) {
+	if errors.Is(err, service.ErrStoreNotFound) {
+		writeError(w, http.StatusNotFound, errorCodeNotFound, "No store with this id")
+		return
+	}
+	writeError(w, http.StatusInternalServerError, errorCodeInternal, errorMessageInternal)
 }
 
 // writeError sends {"code":"...","message":"..."} and nothing else.

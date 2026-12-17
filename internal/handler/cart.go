@@ -154,12 +154,12 @@ func (h *Cart) Open(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	cart, err := h.service.Open(customerID, req.StoreID)
+	cart, err := h.service.Open(r.Context(), customerID, req.StoreID)
 	if err != nil {
 		writeCartError(w, err)
 		return
 	}
-	h.writeCartView(w, customerID, cart.ID)
+	h.writeCartView(w, r, customerID, cart.ID)
 }
 
 // GET /carts/{id}
@@ -172,7 +172,7 @@ func (h *Cart) Get(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	h.writeCartView(w, customerID, cartID)
+	h.writeCartView(w, r, customerID, cartID)
 }
 
 // POST /carts/{id}/items
@@ -192,11 +192,11 @@ func (h *Cart) AddItem(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if _, err := h.service.AddItem(customerID, cartID, req.ProductID, req.Quantity); err != nil {
+	if _, err := h.service.AddItem(r.Context(), customerID, cartID, req.ProductID, req.Quantity); err != nil {
 		writeCartError(w, err)
 		return
 	}
-	h.writeCartView(w, customerID, cartID)
+	h.writeCartView(w, r, customerID, cartID)
 }
 
 // PUT /carts/{id}/items/{productId}
@@ -224,7 +224,7 @@ func (h *Cart) SetQuantity(w http.ResponseWriter, r *http.Request) {
 		writeCartError(w, err)
 		return
 	}
-	h.writeCartView(w, customerID, cartID)
+	h.writeCartView(w, r, customerID, cartID)
 }
 
 // DELETE /carts/{id}/items/{productId}
@@ -246,7 +246,7 @@ func (h *Cart) RemoveItem(w http.ResponseWriter, r *http.Request) {
 		writeCartError(w, err)
 		return
 	}
-	h.writeCartView(w, customerID, cartID)
+	h.writeCartView(w, r, customerID, cartID)
 }
 
 // POST /carts/{id}/checkout
@@ -260,7 +260,7 @@ func (h *Cart) Checkout(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	order, err := h.service.Checkout(customerID, cartID)
+	order, err := h.service.Checkout(r.Context(), customerID, cartID)
 	if err != nil {
 		writeCartError(w, err)
 		return
@@ -298,7 +298,7 @@ func (h *Cart) Fulfill(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	order, err := h.service.Fulfill(employee, orderID)
+	order, err := h.service.Fulfill(r.Context(), employee, orderID)
 	if err != nil {
 		writeOrderError(w, err)
 		return
@@ -306,8 +306,8 @@ func (h *Cart) Fulfill(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, newOrderResponse(order))
 }
 
-func (h *Cart) writeCartView(w http.ResponseWriter, customerID, cartID int64) {
-	view, err := h.service.View(customerID, cartID)
+func (h *Cart) writeCartView(w http.ResponseWriter, r *http.Request, customerID, cartID int64) {
+	view, err := h.service.View(r.Context(), customerID, cartID)
 	if err != nil {
 		writeCartError(w, err)
 		return

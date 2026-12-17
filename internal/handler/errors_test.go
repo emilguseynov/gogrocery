@@ -2,6 +2,7 @@ package handler
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -220,3 +221,57 @@ type failingOrders struct {
 func (f failingOrders) Create(domain.Order) (domain.Order, error) { return domain.Order{}, f.err }
 func (f failingOrders) Save(domain.Order) error                   { return f.err }
 func (f failingOrders) OrderByID(int64) (domain.Order, error)     { return domain.Order{}, f.err }
+
+func TestCatalogRepositoryErrorIsInternal(t *testing.T) {
+	const cause = "pgx: dial tcp 10.0.0.5:5432: connection refused"
+	catalog := service.NewCatalog(failingCatalog{err: errors.New(cause)})
+	cartService := service.NewCart(repository.NewCartMemory(), repository.NewOrderMemory(), &catalog)
+	mux := http.NewServeMux()
+	catalogHandler := NewCatalog(&catalog)
+	cartHandler := NewCart(&cartService)
+	catalogHandler.Register(mux)
+	cartHandler.Register(mux)
+
+	customerID := strconv.FormatInt(domain.DevCustomerID, 10)
+	cases := []errorCase{
+		{"list stores", http.MethodGet, "/stores", "", "", "", http.StatusInternalServerError, codeInternal},
+		{"get store", http.MethodGet, "/stores/1", "", "", "", http.StatusInternalServerError, codeInternal},
+		{"list products", http.MethodGet, "/stores/1/products", "", "", "", http.StatusInternalServerError, codeInternal},
+		{"open cart", http.MethodPost, "/carts", devCustomerHeader, customerID, `{"storeId":1}`, http.StatusInternalServerError, codeInternal},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			rec := sendWithHeader(mux, tc.method, tc.path, tc.header, tc.value, tc.body)
+			body := assertErrorBody(t, rec, tc.status, tc.code)
+			for _, leak := range []string{"pgx", "10.0.0.5", "connection refused"} {
+				if strings.Contains(rec.Body.String(), leak) || strings.Contains(body.Message, leak) {
+					t.Fatalf("%s %s leaks %q: %q", tc.method, tc.path, leak, rec.Body.String())
+				}
+			}
+		})
+	}
+}
+
+// failingCatalog fails every catalog call with an error that must not reach the client.
+type failingCatalog struct {
+	err error
+}
+
+func (f failingCatalog) Stores(context.Context) ([]domain.Store, error) {
+	return nil, f.err
+}
+func (f failingCatalog) Store(context.Context, int64) (domain.Store, bool, error) {
+	return domain.Store{}, false, f.err
+}
+func (f failingCatalog) Product(context.Context, int64) (domain.Product, bool, error) {
+	return domain.Product{}, false, f.err
+}
+func (f failingCatalog) Category(context.Context, int64) (domain.Category, bool, error) {
+	return domain.Category{}, false, f.err
+}
+func (f failingCatalog) OffersByStore(context.Context, int64) ([]domain.StoreOffer, error) {
+	return nil, f.err
+}
+func (f failingCatalog) SetOfferQuantity(context.Context, int64, int64, int64) (bool, error) {
+	return false, f.err
+}

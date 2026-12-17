@@ -1,16 +1,21 @@
 package service
 
 import (
+	"context"
 	"errors"
 	"testing"
 
+	"gogrocery/internal/domain"
 	"gogrocery/internal/repository"
 )
 
 func TestCatalogBrowse(t *testing.T) {
 	catalog := NewCatalog(repository.NewSampleCatalog())
 
-	stores := catalog.ActiveStores()
+	stores, err := catalog.ActiveStores(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
 	if len(stores) != 2 {
 		t.Fatalf("active stores: got %d, want 2", len(stores))
 	}
@@ -20,10 +25,10 @@ func TestCatalogBrowse(t *testing.T) {
 		}
 	}
 
-	if _, err := catalog.Store(3); !errors.Is(err, ErrStoreNotFound) {
+	if _, err := catalog.Store(context.Background(), 3); !errors.Is(err, ErrStoreNotFound) {
 		t.Fatalf("inactive store: got %v, want ErrStoreNotFound", err)
 	}
-	store, err := catalog.Store(1)
+	store, err := catalog.Store(context.Background(), 1)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -31,7 +36,7 @@ func TestCatalogBrowse(t *testing.T) {
 		t.Fatalf("store name: got %q", store.Name)
 	}
 
-	products, err := catalog.StoreProducts(1, "")
+	products, err := catalog.StoreProducts(context.Background(), 1, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -51,7 +56,7 @@ func TestCatalogBrowse(t *testing.T) {
 		t.Fatal("eggs with zero stock were available")
 	}
 
-	found, err := catalog.StoreProducts(1, "ban")
+	found, err := catalog.StoreProducts(context.Background(), 1, "ban")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -59,7 +64,19 @@ func TestCatalogBrowse(t *testing.T) {
 		t.Fatalf("name search: %+v", found)
 	}
 
-	if _, err := catalog.StoreProducts(3, ""); !errors.Is(err, ErrStoreNotFound) {
+	if _, err := catalog.StoreProducts(context.Background(), 3, ""); !errors.Is(err, ErrStoreNotFound) {
 		t.Fatalf("inactive store products: got %v, want ErrStoreNotFound", err)
 	}
+}
+
+func mustOffer(t *testing.T, catalog *Catalog, storeID, productID int64) domain.StoreOffer {
+	t.Helper()
+	offer, ok, err := catalog.Offer(context.Background(), storeID, productID)
+	if err != nil {
+		t.Fatalf("offer store %d product %d: %v", storeID, productID, err)
+	}
+	if !ok {
+		t.Fatalf("offer store %d product %d: missing", storeID, productID)
+	}
+	return offer
 }
