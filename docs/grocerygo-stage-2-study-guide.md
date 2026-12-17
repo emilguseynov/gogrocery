@@ -7,7 +7,7 @@ Stage 2 replaces the in-memory repositories with PostgreSQL so that business dat
 - **The HTTP contract does not change.** Paths, JSON fields, and status codes stay as they are in Stage 1. The README examples and the existing handler tests keep passing.
 - **Business rules stay where they are.** The domain and service packages decide what is allowed. SQL lives only in repository or infrastructure code.
 - **PostgreSQL becomes the source of truth.** You may keep the in-memory adapters for fast unit tests, but the normal application runs on PostgreSQL.
-- **Stay inside the stage.** Do not add Redis, Kafka, real authentication, or idempotency keys yet. The development customer, employee, and operator remain; they just become database rows.
+- **Stay inside the stage.** Do not add Gin, Redis, Kafka, real authentication, or idempotency keys yet. The development customer, employee, and operator remain; they just become database rows. Gin is required in Stage 3, after this stage.
 - **Persist only what Stage 1 uses.** Stage 1 has no address type and no delivery record. Delivery is an order status changed by the operator. So Stage 2 has no `addresses` table and no `delivery_records` table. Add them in the stage that introduces those features.
 - **Track progress.** Each step maps to an item in [`docs/progress.md`](progress.md).
 
@@ -25,7 +25,7 @@ Stage 2 replaces the in-memory repositories with PostgreSQL so that business dat
 The tables are: users, stores, memberships, categories, products, store products, carts, cart items, inventory, inventory movements, orders, order items, order status history, payments, and payment transactions. Write down each one with its columns, primary key, foreign keys, unique rules, checks, and indexes, and the Go domain type it maps to. Resolve these points from the current code:
 
 - **Listings and stock.** `domain.StoreOffer` combines a store's price and its current quantity. The specification stores store products and inventory separately. Decide how the repository combines them again when it reads.
-- **Development identities.** Customer 1, employee 2 at store 1, and operator 3 are constants in `internal/domain/identity.go`. If other tables reference users, these must exist as rows. Decide how roles and store memberships are stored, leaving room for Stage 3 authentication.
+- **Development identities.** Customer 1, employee 2 at store 1, and operator 3 are constants in `internal/domain/identity.go`. If other tables reference users, these must exist as rows. Decide how roles and store memberships are stored, leaving room for Stage 4 authentication.
 - **Status history actor.** `OrderStatusChange.Actor` is a string today. Decide what the column holds and whether it references a user.
 - **Active cart.** Find how Stage 1 decides that a cart is active and what happens to it at checkout. Make "one active cart per customer and store" a rule the database enforces.
 - **Order items.** They keep name, unit, price, requested quantity, and fulfilled quantity. Fulfilled quantity is at most the requested quantity, and both are non-negative. The shortfall is requested minus fulfilled once the order has been confirmed. Do not store that shortfall.

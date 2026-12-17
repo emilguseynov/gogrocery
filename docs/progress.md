@@ -4,7 +4,7 @@ Track implementation against the [implementation guide](grocerygo-implementation
 
 **Now:** Stage 2, step 9. Schema and migrations are next. Order items store fulfilled quantity; the shortfall is requested minus fulfilled.
 
-Data is in memory and resets when the process restarts. Do not add PostgreSQL, Redis, Kafka, Docker, real login, or real payment and delivery until their stages.
+Data is in memory and resets when the process restarts. Do not add PostgreSQL, Gin, Redis, Kafka, Docker, real login, or real payment and delivery until their stages. Gin is required after PostgreSQL.
 
 ## Stage 1: In-memory API
 
@@ -55,25 +55,37 @@ Data is in memory and resets when the process restarts. Do not add PostgreSQL, R
 - [ ] The HTTP contract is unchanged.
 - [ ] Inventory and order updates stay consistent under concurrent requests.
 
-## Stage 3: Safeguards
+## Stage 3: Gin
 
-- [ ] **13. Authentication and authorization.** Registration, login, and roles for customers, store employees, store managers, and admins. Store membership is enforced. The development customer header is gone.
-- [ ] **14. Request safety and operations.** Field validation, request IDs, structured logs, idempotency keys for orders and payments, timeouts, connection limits, and failure and latency tracking.
+- [ ] **13. Gin router.** Serve every current route with Gin. Handlers use Gin. Health and graceful shutdown stay. Domain, service, and repository packages do not import Gin. Paths, JSON, and status codes stay the same.
+- [ ] **14. Gin middleware.** Panic recovery, request IDs, request logging, CORS, and request timeouts. Authentication and rate limiting are added in Stage 4, on this same Gin engine.
 
 ### Stage 3 is done when
+
+- [ ] Every endpoint is served by Gin.
+- [ ] The HTTP contract is unchanged.
+- [ ] Business packages do not import Gin.
+- [ ] Recovery, request IDs, request logging, CORS, and request timeouts run as Gin middleware.
+
+## Stage 4: Safeguards
+
+- [ ] **15. Authentication and authorization.** Registration, login, and roles for customers, store employees, store managers, and admins. Store membership is enforced with Gin middleware. The development customer header is gone.
+- [ ] **16. Request safety and operations.** Field validation, idempotency keys for orders and payments, rate limiting on Gin, connection limits, and failure and latency tracking. Request IDs, request logging, and timeouts are already in place.
+
+### Stage 4 is done when
 
 - [ ] Clients can retry without creating duplicate orders or payments.
 - [ ] Users only see data they are allowed to see.
 - [ ] Operators can diagnose common failures from logs.
 
-## Stage 4: Redis
+## Stage 5: Redis
 
-- [ ] **15. Local Redis.** Compose service and environment configuration. If Redis is down, core operations still use PostgreSQL.
-- [ ] **16. Catalog cache.** Cache-aside with a bounded TTL, versioned keys, hit and miss counts, and invalidation after catalog writes.
-- [ ] **17. Cart cache.** Persist cart changes to PostgreSQL first, then refresh or drop the Redis key. Checkout always reads PostgreSQL.
-- [ ] **18. Load comparison.** Same workload with and without Redis. Record throughput, p50/p95/p99, PostgreSQL load, hit rate, and behavior when Redis is down.
+- [ ] **17. Local Redis.** Compose service and environment configuration. If Redis is down, core operations still use PostgreSQL.
+- [ ] **18. Catalog cache.** Cache-aside with a bounded TTL, versioned keys, hit and miss counts, and invalidation after catalog writes.
+- [ ] **19. Cart cache.** Persist cart changes to PostgreSQL first, then refresh or drop the Redis key. Checkout always reads PostgreSQL.
+- [ ] **20. Load comparison.** Same workload with and without Redis. Record throughput, p50/p95/p99, PostgreSQL load, hit rate, and behavior when Redis is down.
 
-### Stage 4 is done when
+### Stage 5 is done when
 
 - [ ] Catalog and cart reads use Redis.
 - [ ] PostgreSQL stays authoritative.
@@ -81,21 +93,21 @@ Data is in memory and resets when the process restarts. Do not add PostgreSQL, R
 - [ ] Redis failure falls back to PostgreSQL.
 - [ ] The load comparison is repeatable.
 
-## Stage 5: Kafka
+## Stage 6: Kafka
 
-- [ ] **19. Events and topics.** Versioned events such as `OrderPlaced`, `OrderFulfilled`, `PaymentSucceeded`, and `DeliveryStatusChanged`, keyed by order ID when order matters.
-- [ ] **20. Transactional outbox.** Write the outbox row in the same PostgreSQL transaction as the business change.
-- [ ] **21. Publisher.** Read pending rows, publish, and mark published only after the broker acknowledges. Retries are safe.
-- [ ] **22. Consumer.** Notification consumer off the request path. Handlers are idempotent. Failed events retry and then go to a dead letter.
-- [ ] **23. Load comparison.** API latency, publish throughput, consumer lag, retries, and end-to-end delay, including broker or consumer interruption.
+- [ ] **21. Events and topics.** Versioned events such as `OrderPlaced`, `OrderFulfilled`, `PaymentSucceeded`, and `DeliveryStatusChanged`, keyed by order ID when order matters.
+- [ ] **22. Transactional outbox.** Write the outbox row in the same PostgreSQL transaction as the business change.
+- [ ] **23. Publisher.** Read pending rows, publish, and mark published only after the broker acknowledges. Retries are safe.
+- [ ] **24. Consumer.** Notification consumer off the request path. Handlers are idempotent. Failed events retry and then go to a dead letter.
+- [ ] **25. Load comparison.** API latency, publish throughput, consumer lag, retries, and end-to-end delay, including broker or consumer interruption.
 
-### Stage 5 is done when
+### Stage 6 is done when
 
 - [ ] Business transactions write outbox records.
 - [ ] Publication survives retries.
 - [ ] Consumers handle duplicates.
 - [ ] A lagging consumer recovers without blocking checkout.
 
-## Stage 6: External providers
+## Stage 7: External providers
 
 - [ ] Real payment or courier integration, only if it is in scope. Keep the simulated payment and delivery interfaces so providers can be added without changing order rules.

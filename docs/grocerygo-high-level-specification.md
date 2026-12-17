@@ -331,6 +331,11 @@ deploy independent microservices.
   Environment variables and `.env`    Environment-specific configuration
   -----------------------------------------------------------------------
 
+Gin is mandatory. The first in-memory application serves HTTP with the
+Go standard library. After PostgreSQL persistence is in place, Gin
+replaces that router and hosts the middleware in §6.3. Domain and
+service code does not import the HTTP framework.
+
 ### 6.3 Middleware
 
 The HTTP API will use centralized middleware for:

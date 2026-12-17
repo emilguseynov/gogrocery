@@ -49,5 +49,5 @@ done | not done
 Rules:
 
 - Do not start a later step, or a later stage, while the current step has open items.
-- Do not propose PostgreSQL, Redis, Kafka, Docker, real login, or real payment and delivery during Stage 1.
+- Do not propose PostgreSQL, Gin, Redis, Kafka, Docker, real login, or real payment and delivery during Stage 1. Gin is a required stage after PostgreSQL.
 - Keep the report short. Name files. Do not paste large code blocks.

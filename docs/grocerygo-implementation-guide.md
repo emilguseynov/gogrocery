@@ -1,14 +1,15 @@
 # GroceryGo — Step-by-Step Implementation Guide
 
-This guide turns the GroceryGo high-level specification into an implementation sequence. Start with a single Go application and in-memory storage, then add PostgreSQL, Redis, and Kafka in that order. All three infrastructure integrations are required project stages; the high-load tests will show what each contributes.
+This guide turns the GroceryGo high-level specification into an implementation sequence. Start with a single Go application and in-memory storage, then add PostgreSQL, Gin, Redis, and Kafka in that order. PostgreSQL, Gin, Redis, and Kafka are required project stages. The high-load tests will show what Redis and Kafka contribute.
 
 ## Recommended sequence
 
 1. Build the application and business flows with in-memory repositories.
 2. Add PostgreSQL persistence without changing the business rules or HTTP contract.
-3. Add production basics such as authentication, idempotency, and operational visibility.
-4. Add Redis for catalog and cart caching, then compare high-load results with the PostgreSQL-only baseline.
-5. Add Kafka for durable asynchronous event delivery, then measure event throughput and consumer lag under load.
+3. Replace the standard-library HTTP stack with Gin. Keep the HTTP contract. Business packages do not import Gin.
+4. Add production basics such as authentication, idempotency, and operational visibility on that Gin server.
+5. Add Redis for catalog and cart caching, then compare high-load results with the PostgreSQL-only baseline.
+6. Add Kafka for durable asynchronous event delivery, then measure event throughput and consumer lag under load.
 
 Keep one deployable application throughout the early stages. Organize code into business areas, but do not split it into services.
 
@@ -19,7 +20,7 @@ For a detailed, checkpoint-by-checkpoint plan covering package boundaries, domai
 ### 1. Set up the project
 
 - Initialize the Go module and create a small application entry point under `cmd/api`.
-- Start with the Go standard library for configuration, logging, HTTP serving, and graceful shutdown. Add Gin later if its routing and middleware features become useful; the business packages should not depend on either HTTP choice.
+- Use the Go standard library for configuration, logging, HTTP serving, and graceful shutdown in this stage. Gin is required later: Stage 3 adopts it after PostgreSQL. Business packages must not depend on the HTTP framework.
 - Create only the packages needed to run the first flow. A reasonable start is `internal/domain`, `internal/service`, `internal/repository`, and `internal/handler/http`.
 - Load settings such as the listen address from environment variables, with sensible local defaults.
 
@@ -130,31 +131,45 @@ Persist carts, orders, payment state, delivery status, and history. Add database
 
 **Stage 2 is complete when:** restarting the application does not lose business data, the API contract remains stable, and inventory/order updates remain consistent under concurrent requests.
 
-## Stage 3: Complete core product safeguards
+## Stage 3: Adopt Gin
 
-### 13. Add real authentication and authorization
+Gin is required. The high-level specification selects it for HTTP routing and request handling. Adopt it only after PostgreSQL, once persistence and the HTTP contract are stable. Replace the standard-library router with Gin. Domain, service, and repository packages must not import Gin. Paths, JSON fields, and status codes stay the same.
 
-Implement registration/login and role-based authorization for customers, store employees, store managers, and admins. Enforce store membership on every store-scoped operation. Replace the development-only identity mechanism.
+### 13. Serve the API with Gin
 
-### 14. Add request safety and operational basics
+Add `github.com/gin-gonic/gin`. Register every current route on a Gin engine from `cmd/api`. Handlers under `internal/handler` use Gin's request and response types. Keep `GET /healthz` and graceful shutdown. The README examples and the handler tests keep the same contract.
+
+### 14. Add Gin middleware
+
+Register Gin middleware for panic recovery, request ID generation and propagation, request logging, CORS, and request timeouts. Do not keep a second `net/http` router beside Gin. Authentication, authorization, and rate limiting are also Gin middleware; add them in Stage 4, once accounts exist.
+
+**Stage 3 is complete when:** every endpoint is served by Gin, the HTTP contract is unchanged, business packages do not import Gin, and recovery, request IDs, request logging, CORS, and request timeouts run as Gin middleware.
+
+## Stage 4: Complete core product safeguards
+
+### 15. Add real authentication and authorization
+
+Implement registration, login, and role-based authorization for customers, store employees, store managers, and admins. Enforce store membership on every store-scoped operation with Gin middleware. Replace the development-only identity mechanism.
+
+### 16. Add request safety and operational basics
 
 - Validate request fields and return consistent error responses.
-- Add request IDs and structured logs.
 - Add idempotency keys to operations where client retries could create duplicate orders, payments, captures, or refunds.
-- Configure timeouts, database connection limits, and graceful shutdown.
+- Add rate limiting as Gin middleware.
+- Configure database connection limits. Request IDs, request logging, and request timeouts already run as Gin middleware from Stage 3.
 - Track failures and latency for important flows.
 
-**Stage 3 is complete when:** clients can retry safely, users can only access permitted data, and operators can diagnose common failures.
+**Stage 4 is complete when:** clients can retry safely, users can only access permitted data, and operators can diagnose common failures.
 
-## Stage 4: Add Redis caching
+## Stage 5: Add Redis caching
 
-Redis is a required integration in this project. Add it after PostgreSQL so there is a durable source of truth and a database-only baseline to compare against.
+Redis is a required integration in this project. Add it after PostgreSQL and Gin so there is a durable source of truth and a database-only baseline to compare against.
 
-### 15. Add Redis to local development and configuration
+### 17. Add Redis to local development and configuration
 
 Add Redis to the local Compose environment and configure its connection through environment variables. Keep startup and shutdown behavior explicit. If Redis is unavailable, the application should continue to serve core operations using PostgreSQL, with cache reads bypassed and cache writes skipped or retried safely.
 
-### 16. Cache catalog reads
+### 18. Cache catalog reads
 
 Implement cache-aside for popular store and product catalog reads:
 
@@ -165,55 +180,56 @@ Implement cache-aside for popular store and product catalog reads:
 
 Use stable, versioned key names and record hit/miss counts. Keep cached values disposable and PostgreSQL authoritative.
 
-### 17. Cache cart retrieval carefully
+### 19. Cache cart retrieval carefully
 
 Add Redis caching for cart retrieval to exercise the cart-cache requirement. Persist cart changes to PostgreSQL first, then invalidate or refresh the corresponding Redis key. Give cart entries a TTL and always re-read the authoritative cart from PostgreSQL during checkout. This makes cache staleness observable without allowing a stale cached cart to determine the submitted order.
 
-### 18. Establish the Redis load-test comparison
+### 20. Establish the Redis load-test comparison
 
 Run the same workload against PostgreSQL without the cache and with Redis enabled. Include catalog-heavy reads, cart reads, and a mixed workload with catalog writes. Record throughput, p50/p95/p99 latency, PostgreSQL load, Redis hit rate, and behavior during Redis failure or cache misses. Keep the workload, dataset, and application instance count comparable so the results are useful.
 
-**Stage 4 is complete when:** catalog and cart reads use Redis, database writes remain authoritative, cache invalidation and expiry work, Redis failure degrades to PostgreSQL, and a repeatable comparison demonstrates the change under load.
+**Stage 5 is complete when:** catalog and cart reads use Redis, database writes remain authoritative, cache invalidation and expiry work, Redis failure degrades to PostgreSQL, and a repeatable comparison demonstrates the change under load.
 
-## Stage 5: Add Kafka and reliable event processing
+## Stage 6: Add Kafka and reliable event processing
 
-Kafka is also a required integration. Add it after PostgreSQL and Redis. Kafka handles asynchronous event distribution; it does not replace PostgreSQL or synchronous calls between modules in the modular monolith.
+Kafka is also a required integration. Add it after PostgreSQL, Gin, and Redis. Kafka handles asynchronous event distribution; it does not replace PostgreSQL or synchronous calls between modules in the modular monolith.
 
-### 19. Define event contracts and topics
+### 21. Define event contracts and topics
 
 Start with a small set of versioned business events, such as `OrderPlaced`, `OrderFulfilled`, `PaymentSucceeded`, and `DeliveryStatusChanged`. Include event ID, event type/version, aggregate ID, timestamp, and the business facts consumers need. Key events by order ID when per-order ordering matters.
 
 Create only the topics needed by the first consumer, with a local development configuration that is easy to run. Keep event schemas separate from database row shapes and HTTP response models.
 
-### 20. Add a transactional outbox in PostgreSQL
+### 22. Add a transactional outbox in PostgreSQL
 
 Do not publish to Kafka directly inside an order transaction. Add an `OutboxEvent` table and, in the same PostgreSQL transaction as each business change, write the corresponding event record. This prevents a committed order change from being lost when Kafka is temporarily unavailable.
 
-### 21. Build the publisher worker
+### 23. Build the publisher worker
 
 Add a background worker that reads pending outbox rows, publishes them to Kafka, and marks them published only after broker acknowledgment. Implement retries, bounded batches, logging, and visibility into the oldest pending event and publish failures. Make publishing safe to retry; consumers should expect duplicate delivery.
 
-### 22. Add an asynchronous consumer
+### 24. Add an asynchronous consumer
 
 Start with a notification consumer that handles order, payment, and delivery events. Keep it separate from the API request path so an unavailable consumer does not block checkout. Store a processed-event identifier or otherwise make each handler idempotent before acknowledging the event. Add retry and dead-letter handling for events that repeatedly fail.
 
-### 23. Establish the Kafka load-test comparison
+### 25. Establish the Kafka load-test comparison
 
 Compare the synchronous baseline with event-driven notification processing. Drive order creation and event consumption under load, then record API throughput and latency, event publish throughput, consumer lag, retry counts, and end-to-end notification delay. Test broker or consumer interruption and recovery. Do not interpret high producer throughput alone as success if consumer lag grows without recovering.
 
-**Stage 5 is complete when:** business transactions reliably create outbox records, Kafka publication survives retries, consumers handle duplicates safely, and asynchronous work can fall behind and recover without blocking core order APIs.
+**Stage 6 is complete when:** business transactions reliably create outbox records, Kafka publication survives retries, consumers handle duplicates safely, and asynchronous work can fall behind and recover without blocking core order APIs.
 
 ## Why this order
 
-The order is **in-memory Go → PostgreSQL → Redis → Kafka**.
+The order is **in-memory Go → PostgreSQL → Gin → safeguards → Redis → Kafka**.
 
 - **PostgreSQL comes first** because it establishes durable state and the transaction boundary for carts, orders, inventory, and the outbox. It also gives you a meaningful no-cache baseline for load testing.
-- **Redis comes next** because it can be layered onto existing read paths without changing the order lifecycle. You can compare the same catalog and cart workload before and after caching, while keeping PostgreSQL authoritative. Redis cache-aside is a well-documented pattern for read-heavy data, but cache invalidation and staleness still need deliberate handling. [Redis cache-aside documentation](https://redis.io/docs/latest/develop/use-cases/cache-aside/)
+- **Gin comes immediately after PostgreSQL** because the specification requires it for routing and middleware, and by then the HTTP contract and the persistence boundary are stable. The router change stays separate from schema work. Authentication and rate limiting in the next stage attach to Gin instead of a second router.
+- **Redis comes after safeguards** because it can be layered onto existing read paths without changing the order lifecycle. You can compare the same catalog and cart workload before and after caching, while keeping PostgreSQL authoritative. Redis cache-aside is a well-documented pattern for read-heavy data, but cache invalidation and staleness still need deliberate handling. [Redis cache-aside documentation](https://redis.io/docs/latest/develop/use-cases/cache-aside/)
 - **Kafka comes after Redis** because it introduces asynchronous delivery, retries, duplicate processing, and consumer lag. The PostgreSQL outbox makes the database-to-broker handoff reliable; consumers must still be designed for retry and idempotency. Kafka's own documentation describes producer and consumer guarantees as separate concerns and explains the limits and mechanics of its transactions. [Apache Kafka design and delivery semantics](https://kafka.apache.org/design/)
 
-Redis first gives a clean read-performance experiment against the PostgreSQL baseline. Kafka later gives a separate throughput and decoupling experiment for background work. Implementing Kafka before the order and persistence flows are stable would make it harder to tell whether load-test results come from the business logic, database, broker, or consumers.
+Redis gives a clean read-performance experiment against the PostgreSQL baseline. Kafka later gives a separate throughput and decoupling experiment for background work. Both run on Gin. Implementing Kafka before the order and persistence flows are stable would make it harder to tell whether load-test results come from the business logic, database, broker, or consumers.
 
-## Stage 6: Add external integrations only when required
+## Stage 7: Add external integrations only when required
 
 Treat real payment processing and courier integration as separate later projects. Each changes the failure model and may require provider-specific idempotency, reconciliation, webhook validation, retries, and support workflows. Keep the simulated payment and administratively updated delivery interfaces behind service boundaries so a provider can be added later without changing order rules.
 
@@ -225,11 +241,12 @@ Treat real payment processing and courier integration as separate later projects
 | 2 | Cart, checkout, inventory fulfillment, order lifecycle | Establish core product behavior before infrastructure |
 | 3 | Simulated payments and delivery | Complete the end-to-end order journey |
 | 4 | PostgreSQL, migrations, persistent repositories | Make data durable and concurrency-safe |
-| 5 | Authentication, authorization, idempotency, logging | Make the core safe to operate and expose |
-| 6 | Redis catalog and cart caches | Compare read-heavy workloads against the PostgreSQL baseline |
-| 7 | PostgreSQL outbox, Kafka publisher, and consumer | Exercise reliable asynchronous delivery and consumer scaling |
-| 8 | Real payment or courier provider, if in scope | Integrate external business dependencies deliberately |
+| 5 | Gin router and middleware | Serve the stable HTTP contract on the required framework |
+| 6 | Authentication, authorization, idempotency, rate limiting | Make the core safe to operate and expose |
+| 7 | Redis catalog and cart caches | Compare read-heavy workloads against the PostgreSQL baseline |
+| 8 | PostgreSQL outbox, Kafka publisher, and consumer | Exercise reliable asynchronous delivery and consumer scaling |
+| 9 | Real payment or courier provider, if in scope | Integrate external business dependencies deliberately |
 
 ## Advice on the architecture
 
-For this pet project, implement PostgreSQL first, Redis second, and Kafka third. The order follows the dependency structure and gives you four comparable checkpoints: in-memory behavior, durable PostgreSQL behavior, PostgreSQL with Redis caching, and PostgreSQL with Redis plus Kafka-driven background processing. Keep the core business rules stable across those checkpoints so the high-load tests can show how each infrastructure layer changes throughput, latency, resource use, and recovery behavior.
+For this pet project, implement PostgreSQL first, Gin second, Redis third, and Kafka fourth. Gin is mandatory and is not a load-test checkpoint. The comparable checkpoints stay: in-memory behavior, durable PostgreSQL behavior, PostgreSQL with Redis caching, and PostgreSQL with Redis plus Kafka-driven background processing. Keep the core business rules stable across those checkpoints so the high-load tests can show how each infrastructure layer changes throughput, latency, resource use, and recovery behavior.

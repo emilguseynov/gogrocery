@@ -1,6 +1,6 @@
 # GroceryGo Stage 1: Step-by-Step Guide
 
-Stage 1 builds a small Go API that can take an order from browsing to delivery. It uses sample data stored in memory, so restarting the app clears changes. Do not add PostgreSQL, Redis, Kafka, Docker, real login, or real payment and delivery services during this stage.
+Stage 1 builds a small Go API that can take an order from browsing to delivery. It uses sample data stored in memory, so restarting the app clears changes. Do not add PostgreSQL, Gin, Redis, Kafka, Docker, real login, or real payment and delivery services during this stage. Serve HTTP with the Go standard library. Gin is required in Stage 3, after PostgreSQL.
 
 ## Steps
 
@@ -124,4 +124,4 @@ Use the route names and JSON fields implemented by the project consistently in t
 - Invalid requests return errors and do not leave data half changed.
 - The run instructions explain that data is temporary and show the whole flow.
 
-After this, add PostgreSQL in Stage 2 so data survives restarts.
+After this, add PostgreSQL in Stage 2 so data survives restarts. Gin is required in Stage 3, after PostgreSQL.
