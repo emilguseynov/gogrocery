@@ -63,7 +63,7 @@ Stock and price depend on the store:
 | Downtown Market (1) | Eggs | 499 | 0 |
 | Closed Corner (3) | Milk | 299 | 4 |
 
-Eggs at Downtown Market is the zero-stock product. Its offer is active, `available` is false, and fulfillment leaves `fulfilledQuantity` at 0 for the whole request. Nothing is substituted in its place.
+Eggs at Downtown Market is the zero-stock product. Its offer is active and `available` is false. A line the store cannot supply stays at `fulfilledQuantity` 0 and is not replaced. If every line is like that, fulfillment is rejected and the order stays `STORE_PROCESSING` with its checkout total.
 
 `GET /stores/{id}/products` takes an optional `name` query. The match is a case-insensitive substring of the product name.
 
@@ -145,7 +145,7 @@ curl -s -X POST http://localhost:8080/orders/1/fulfillment \
   -H 'X-Dev-Employee-Id: 2'
 ```
 
-Fulfillment takes no body. For each line it supplies `min(requested, stock on hand)`, reduces stock by that amount, and sets `fulfilledQuantity`. The order total is recalculated from fulfilled units only. This Banana line is filled in full (`fulfilledQuantity` 2 of `quantity` 2) and status becomes `CONFIRMED`. A second fulfillment call does not reduce stock again.
+Fulfillment takes no body. For each line it supplies `min(requested, stock on hand)`, reduces stock by that amount, and sets `fulfilledQuantity`. The order total is recalculated from fulfilled units only, and that total stays above zero. This Banana line is filled in full (`fulfilledQuantity` 2 of `quantity` 2) and status becomes `CONFIRMED`. A second fulfillment call does not reduce stock again.
 
 Partial fulfillment and a zero-stock shortfall are in the second order below.
 

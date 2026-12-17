@@ -121,6 +121,7 @@ const (
 	errorCodeNotFound              = "not_found"
 	errorCodeCartEmpty             = "cart_empty"
 	errorCodeInvalidStatusChange   = "invalid_status_change"
+	errorCodeNothingToFulfill      = "nothing_to_fulfill"
 	errorCodeRefundExceedsCaptured = "refund_exceeds_captured"
 	errorCodeInternal              = "internal"
 )

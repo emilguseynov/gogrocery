@@ -15,6 +15,7 @@ var (
 	ErrEmptyCart         = errors.New("cart is empty")
 	ErrOrderNotAtStore   = errors.New("order is not at this store")
 	ErrInsufficientStock = errors.New("insufficient stock")
+	ErrNothingToFulfill  = errors.New("nothing to fulfill")
 )
 
 // CartNotOwnedError means the cart exists but belongs to another customer.
@@ -296,6 +297,7 @@ func (s *Cart) StartProcessing(employee domain.DevEmployee, orderID int64) (doma
 // Fulfill fills each requested line up to the stock on hand and deducts that
 // stock once. The total becomes fulfilled quantity times the copied price.
 // A STORE_PROCESSING order moves to CONFIRMED with the employee id as the actor.
+// When that total would be zero, the order and the stock stay as they are.
 // A later call does not deduct again.
 func (s *Cart) Fulfill(employee domain.DevEmployee, orderID int64) (domain.Order, error) {
 	s.mu.Lock()
@@ -314,15 +316,20 @@ func (s *Cart) Fulfill(employee domain.DevEmployee, orderID int64) (domain.Order
 
 	items := make([]domain.OrderItem, len(order.Items))
 	copy(items, order.Items)
+	planned := make([]int64, len(items))
 	var total int64
 	for i := range items {
-		item := &items[i]
-		fulfilled := availableFulfillment(s.catalog, order.StoreID, item.ProductID, item.Quantity)
-		if fulfilled > 0 && !s.catalog.Deduct(order.StoreID, item.ProductID, fulfilled) {
+		planned[i] = availableFulfillment(s.catalog, order.StoreID, items[i].ProductID, items[i].Quantity)
+		total += planned[i] * items[i].PriceCents
+	}
+	if total <= 0 {
+		return domain.Order{}, ErrNothingToFulfill
+	}
+	for i := range items {
+		if planned[i] > 0 && !s.catalog.Deduct(order.StoreID, items[i].ProductID, planned[i]) {
 			return domain.Order{}, ErrInsufficientStock
 		}
-		item.FulfilledQuantity = fulfilled
-		total += fulfilled * item.PriceCents
+		items[i].FulfilledQuantity = planned[i]
 	}
 	order.Items = items
 	order.TotalCents = total

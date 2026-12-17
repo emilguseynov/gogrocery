@@ -24,6 +24,7 @@ const (
 	codeNotFound              = "not_found"
 	codeCartEmpty             = "cart_empty"
 	codeInvalidStatusChange   = "invalid_status_change"
+	codeNothingToFulfill      = "nothing_to_fulfill"
 	codeRefundExceedsCaptured = "refund_exceeds_captured"
 	codeInternal              = "internal"
 )
@@ -58,6 +59,16 @@ func TestHTTPErrorsAreJSON(t *testing.T) {
 	postPayment(t, mux, paid.ID, `{"succeed":true}`, http.StatusCreated, "")
 	paidPath := "/orders/" + itoa(paid.ID)
 
+	eggsOpened := doJSON(t, mux, http.MethodPost, "/carts", `{"storeId":1}`, http.StatusOK)
+	var eggsCart cartResponse
+	decodeBody(t, eggsOpened, &eggsCart)
+	doJSON(t, mux, http.MethodPost, "/carts/"+itoa(eggsCart.ID)+"/items", `{"productId":3,"quantity":2}`, http.StatusOK)
+	eggsChecked := doJSON(t, mux, http.MethodPost, "/carts/"+itoa(eggsCart.ID)+"/checkout", "", http.StatusCreated)
+	var eggsOrder orderResponse
+	decodeBody(t, eggsChecked, &eggsOrder)
+	postProcessing(t, mux, "/orders/"+itoa(eggsOrder.ID)+"/processing", employeeID, http.StatusOK, "")
+	eggsPath := "/orders/" + itoa(eggsOrder.ID) + "/fulfillment"
+
 	cases := []errorCase{
 		// Catalog
 		{"store bad id", http.MethodGet, "/stores/abc", "", "", "", http.StatusBadRequest, codeInvalidRequest},
@@ -87,6 +98,7 @@ func TestHTTPErrorsAreJSON(t *testing.T) {
 		{"processing missing order", http.MethodPost, "/orders/99/processing", devEmployeeHeader, employeeID, "", http.StatusNotFound, codeNotFound},
 		{"processing paid order", http.MethodPost, paidPath + "/processing", devEmployeeHeader, employeeID, "", http.StatusConflict, codeInvalidStatusChange},
 		{"fulfill missing order", http.MethodPost, "/orders/99/fulfillment", devEmployeeHeader, employeeID, "", http.StatusNotFound, codeNotFound},
+		{"fulfill nothing in stock", http.MethodPost, eggsPath, devEmployeeHeader, employeeID, "", http.StatusConflict, codeNothingToFulfill},
 
 		// Payment
 		{"pay without customer", http.MethodPost, paidPath + "/payment", "", "", `{"succeed":true}`, http.StatusBadRequest, codeInvalidRequest},

@@ -376,6 +376,8 @@ func writeOrderError(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusNotFound, errorCodeNotFound, "No order with this id")
 	case errors.Is(err, domain.ErrStatusChangeNotAllowed):
 		writeError(w, http.StatusConflict, errorCodeInvalidStatusChange, "order is not placed")
+	case errors.Is(err, service.ErrNothingToFulfill):
+		writeError(w, http.StatusConflict, errorCodeNothingToFulfill, "nothing to fulfill")
 	default:
 		writeError(w, http.StatusInternalServerError, errorCodeInternal, errorMessageInternal)
 	}

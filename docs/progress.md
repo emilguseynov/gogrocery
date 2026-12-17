@@ -2,7 +2,7 @@
 
 Track implementation against the [implementation guide](grocerygo-implementation-guide.md) and the [Stage 1 guide](grocerygo-stage-1-implementation-guide.md).
 
-**Now:** Stage 2, step 9. Schema and migrations are next. Order items store fulfilled quantity; the shortfall is requested minus fulfilled.
+**Now:** Stage 2, step 9. Schema files are written. Next is applying the migrations and seeding Stage 1 data. One payment per order; captures and refunds are payment transactions.
 
 Data is in memory and resets when the process restarts. Do not add PostgreSQL, Gin, Redis, Kafka, Docker, real login, or real payment and delivery until their stages. Gin is required after PostgreSQL.
 
