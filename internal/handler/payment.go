@@ -133,6 +133,8 @@ func (h *Payment) Refund(w http.ResponseWriter, r *http.Request) {
 
 func writePaymentError(w http.ResponseWriter, err error) {
 	switch {
+	case errors.Is(err, repository.ErrOrderConflict):
+		writeError(w, http.StatusConflict, errorCodeInvalidStatusChange, "order status changed concurrently")
 	case errors.Is(err, repository.ErrOrderNotFound), errors.Is(err, service.ErrOrderNotOwned):
 		writeError(w, http.StatusNotFound, errorCodeNotFound, "No order with this id")
 	case errors.Is(err, repository.ErrPaymentNotFound):

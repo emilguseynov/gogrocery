@@ -228,10 +228,11 @@ func setStatus(t *testing.T, orders *repository.OrderMemory, orderID int64, stat
 	if err != nil {
 		t.Fatal(err)
 	}
+	expectedStatus := order.Status
 	if err := order.ChangeStatus(status, strconv.FormatInt(domain.DevCustomerID, 10)); err != nil {
 		t.Fatalf("set %s: %v", status, err)
 	}
-	if err := orders.Save(order); err != nil {
+	if err := orders.Save(order, expectedStatus); err != nil {
 		t.Fatal(err)
 	}
 }

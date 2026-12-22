@@ -218,9 +218,9 @@ type failingOrders struct {
 	err error
 }
 
-func (f failingOrders) Create(domain.Order) (domain.Order, error) { return domain.Order{}, f.err }
-func (f failingOrders) Save(domain.Order) error                   { return f.err }
-func (f failingOrders) OrderByID(int64) (domain.Order, error)     { return domain.Order{}, f.err }
+func (f failingOrders) Create(domain.Order) (domain.Order, error)   { return domain.Order{}, f.err }
+func (f failingOrders) Save(domain.Order, domain.OrderStatus) error { return f.err }
+func (f failingOrders) OrderByID(int64) (domain.Order, error)       { return domain.Order{}, f.err }
 
 func TestCatalogRepositoryErrorIsInternal(t *testing.T) {
 	const cause = "pgx: dial tcp 10.0.0.5:5432: connection refused"

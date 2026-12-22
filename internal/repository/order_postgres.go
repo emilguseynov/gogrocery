@@ -30,9 +30,12 @@ func (r *OrderPostgres) Create(order domain.Order) (domain.Order, error) {
 	defer func() { _ = tx.Rollback(ctx) }()
 
 	query := `
--- to be implemented
-`
-	err = tx.QueryRow(ctx, query,
+		INSERT INTO orders (customer_id, store_id, status, total_cents)
+		VALUES ($1, $2, $3, $4)
+		RETURNING id;
+	`
+	err = tx.QueryRow(
+		ctx, query,
 		order.CustomerID,
 		order.StoreID,
 		string(order.Status),
@@ -54,7 +57,7 @@ func (r *OrderPostgres) Create(order domain.Order) (domain.Order, error) {
 	return order, nil
 }
 
-func (r *OrderPostgres) Save(order domain.Order) error {
+func (r *OrderPostgres) Save(order domain.Order, expectedStatus domain.OrderStatus) error {
 	ctx := context.Background()
 	tx, err := r.pool.Begin(ctx)
 	if err != nil {
@@ -63,19 +66,30 @@ func (r *OrderPostgres) Save(order domain.Order) error {
 	defer func() { _ = tx.Rollback(ctx) }()
 
 	query := `
--- to be implemented
-`
-	tag, err := tx.Exec(ctx, query, order.ID, string(order.Status), order.TotalCents)
+		UPDATE orders
+		SET status = $2, total_cents = $3
+		WHERE id = $1 AND status = $4;
+	`
+	tag, err := tx.Exec(ctx, query, order.ID, string(order.Status), order.TotalCents, string(expectedStatus))
 	if err != nil {
 		return fmt.Errorf("save order %d: %w", order.ID, err)
 	}
 	if tag.RowsAffected() == 0 {
-		return ErrOrderNotFound
+		var exists bool
+		const checkOrder = "SELECT EXISTS (SELECT 1 FROM orders WHERE id = $1)"
+		if err := tx.QueryRow(ctx, checkOrder, order.ID).Scan(&exists); err != nil {
+			return fmt.Errorf("check order %d: %w", order.ID, err)
+		}
+		if !exists {
+			return ErrOrderNotFound
+		}
+		return ErrOrderConflict
 	}
 
 	deleteItemsQuery := `
--- to be implemented
-`
+		DELETE FROM order_items
+		WHERE order_id = $1;
+	`
 	if _, err := tx.Exec(ctx, deleteItemsQuery, order.ID); err != nil {
 		return fmt.Errorf("save order %d: %w", order.ID, err)
 	}
@@ -94,12 +108,23 @@ func (r *OrderPostgres) Save(order domain.Order) error {
 func (r *OrderPostgres) OrderByID(id int64) (domain.Order, error) {
 	ctx := context.Background()
 
+	tx, err := r.pool.BeginTx(ctx, pgx.TxOptions{
+		IsoLevel:   pgx.RepeatableRead,
+		AccessMode: pgx.ReadOnly,
+	})
+	if err != nil {
+		return domain.Order{}, fmt.Errorf("order by id: %d: %w", id, err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
 	query := `
--- to be implemented
-`
+		SELECT id, customer_id, store_id, status, total_cents
+		FROM orders
+		WHERE id = $1;
+	`
 	var order domain.Order
 	var status string
-	err := r.pool.QueryRow(ctx, query, id).Scan(
+	err = tx.QueryRow(ctx, query, id).Scan(
 		&order.ID,
 		&order.CustomerID,
 		&order.StoreID,
@@ -114,11 +139,11 @@ func (r *OrderPostgres) OrderByID(id int64) (domain.Order, error) {
 	}
 	order.Status = domain.OrderStatus(status)
 
-	items, err := loadOrderItems(ctx, r.pool, id)
+	items, err := loadOrderItems(ctx, tx, id)
 	if err != nil {
 		return domain.Order{}, err
 	}
-	history, err := loadOrderHistory(ctx, r.pool, id)
+	history, err := loadOrderHistory(ctx, tx, id)
 	if err != nil {
 		return domain.Order{}, err
 	}
@@ -133,10 +158,12 @@ type orderExec interface {
 
 func insertOrderItems(ctx context.Context, tx orderExec, order domain.Order) error {
 	itemsQuery := `
--- to be implemented
-`
+		INSERT INTO order_items (order_id, product_id, name, measure_unit, quantity, fulfilled_quantity, price_cents)
+		VALUES ($1, $2, $3, $4, $5, $6, $7);
+	`
 	for _, item := range order.Items {
-		_, err := tx.Exec(ctx, itemsQuery,
+		_, err := tx.Exec(
+			ctx, itemsQuery,
 			order.ID,
 			item.ProductID,
 			item.Name,
@@ -154,14 +181,22 @@ func insertOrderItems(ctx context.Context, tx orderExec, order domain.Order) err
 
 func insertOrderHistory(ctx context.Context, tx orderExec, order domain.Order) error {
 	historyQuery := `
--- to be implemented
-`
+		INSERT INTO order_status_history (
+			order_id,
+			from_status,
+			to_status,
+			actor_id
+		)
+		VALUES ($1, $2, $3, $4)
+		ON CONFLICT (order_id, to_status) DO NOTHING;
+	`
 	for _, change := range order.StatusChanges {
 		actor, err := actorID(change.Actor)
 		if err != nil {
 			return fmt.Errorf("save order %d history: %w", order.ID, err)
 		}
-		_, err = tx.Exec(ctx, historyQuery,
+		_, err = tx.Exec(
+			ctx, historyQuery,
 			order.ID,
 			fromStatusArg(change.From),
 			string(change.To),
@@ -178,11 +213,14 @@ type orderQuery interface {
 	Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error)
 }
 
-func loadOrderItems(ctx context.Context, q orderQuery, orderID int64) ([]domain.OrderItem, error) {
+func loadOrderItems(ctx context.Context, tx pgx.Tx, orderID int64) ([]domain.OrderItem, error) {
 	query := `
--- to be implemented
-`
-	rows, err := q.Query(ctx, query, orderID)
+		SELECT product_id, name, measure_unit, quantity, fulfilled_quantity, price_cents
+		FROM order_items
+		WHERE order_id = $1
+		ORDER BY product_id;
+	`
+	rows, err := tx.Query(ctx, query, orderID)
 	if err != nil {
 		return nil, fmt.Errorf("order %d items: %w", orderID, err)
 	}
@@ -212,11 +250,14 @@ func loadOrderItems(ctx context.Context, q orderQuery, orderID int64) ([]domain.
 	return items, nil
 }
 
-func loadOrderHistory(ctx context.Context, q orderQuery, orderID int64) ([]domain.OrderStatusChange, error) {
+func loadOrderHistory(ctx context.Context, tx pgx.Tx, orderID int64) ([]domain.OrderStatusChange, error) {
 	query := `
--- to be implemented
-`
-	rows, err := q.Query(ctx, query, orderID)
+		SELECT from_status, to_status, actor_id
+		FROM order_status_history
+		WHERE order_id = $1
+		ORDER BY id;
+	`
+	rows, err := tx.Query(ctx, query, orderID)
 	if err != nil {
 		return nil, fmt.Errorf("order %d history: %w", orderID, err)
 	}

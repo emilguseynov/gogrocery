@@ -28,8 +28,10 @@ func (r *PaymentPostgres) Create(payment domain.Payment) (domain.Payment, error)
 	defer func() { _ = tx.Rollback(ctx) }()
 
 	query := `
--- to be implemented
-`
+		INSERT INTO payments (order_id, amount_cents, status)
+		VALUES ($1, $2, $3)
+		RETURNING id;
+	`
 	err = tx.QueryRow(ctx, query,
 		payment.OrderID,
 		payment.AmountCents,
@@ -56,8 +58,10 @@ func (r *PaymentPostgres) Save(payment domain.Payment) error {
 	defer func() { _ = tx.Rollback(ctx) }()
 
 	query := `
--- to be implemented
-`
+		UPDATE payments
+		SET order_id = $2, status = $3, amount_cents = $4
+		WHERE id = $1;
+	`
 	tag, err := tx.Exec(ctx, query, payment.ID, payment.OrderID, string(payment.Status), payment.AmountCents)
 	if err != nil {
 		return fmt.Errorf("save payment %d: %w", payment.ID, err)
@@ -67,8 +71,9 @@ func (r *PaymentPostgres) Save(payment domain.Payment) error {
 	}
 
 	deleteTransactionsQuery := `
--- to be implemented
-`
+		DELETE FROM payment_transactions
+		WHERE payment_id = $1;
+	`
 	if _, err := tx.Exec(ctx, deleteTransactionsQuery, payment.ID); err != nil {
 		return fmt.Errorf("save payment %d: %w", payment.ID, err)
 	}
@@ -85,8 +90,10 @@ func (r *PaymentPostgres) PaymentByOrderID(orderID int64) (domain.Payment, error
 	ctx := context.Background()
 
 	query := `
--- to be implemented
-`
+		SELECT id, order_id, amount_cents, status
+		FROM payments
+		WHERE order_id = $1;
+	`
 	var payment domain.Payment
 	var status string
 	err := r.pool.QueryRow(ctx, query, orderID).Scan(
@@ -113,8 +120,9 @@ func (r *PaymentPostgres) PaymentByOrderID(orderID int64) (domain.Payment, error
 
 func insertPaymentTransactions(ctx context.Context, tx orderExec, payment domain.Payment) error {
 	transactionsQuery := `
--- to be implemented
-`
+		INSERT INTO payment_transactions (payment_id, type, amount_cents)
+		VALUES ($1, $2, $3);
+	`
 	for _, txn := range payment.Transactions {
 		_, err := tx.Exec(ctx, transactionsQuery, payment.ID, string(txn.Type), txn.AmountCents)
 		if err != nil {
@@ -126,8 +134,11 @@ func insertPaymentTransactions(ctx context.Context, tx orderExec, payment domain
 
 func loadPaymentTransactions(ctx context.Context, q orderQuery, paymentID int64) ([]domain.PaymentTransaction, error) {
 	query := `
--- to be implemented
-`
+		SELECT type, amount_cents
+		FROM payment_transactions
+		WHERE payment_id = $1
+		ORDER BY id;
+	`
 	rows, err := q.Query(ctx, query, paymentID)
 	if err != nil {
 		return nil, fmt.Errorf("payment %d transactions: %w", paymentID, err)

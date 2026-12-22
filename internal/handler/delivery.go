@@ -109,6 +109,8 @@ func devOperatorID(r *http.Request) bool {
 
 func writeDeliveryError(w http.ResponseWriter, err error) {
 	switch {
+	case errors.Is(err, repository.ErrOrderConflict):
+		writeError(w, http.StatusConflict, errorCodeInvalidStatusChange, "order status changed concurrently")
 	case errors.Is(err, repository.ErrOrderNotFound):
 		writeError(w, http.StatusNotFound, errorCodeNotFound, "No order with this id")
 	case errors.Is(err, domain.ErrStatusChangeNotAllowed):

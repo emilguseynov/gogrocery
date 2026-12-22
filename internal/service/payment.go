@@ -38,6 +38,7 @@ func (s *Payment) Pay(customerID, orderID int64, succeed bool) (domain.Payment, 
 	if err != nil {
 		return domain.Payment{}, err
 	}
+	expectedStatus := order.Status
 	if order.Status != domain.OrderConfirmed {
 		return domain.Payment{}, ErrOrderNotConfirmed
 	}
@@ -67,7 +68,7 @@ func (s *Payment) Pay(customerID, orderID int64, succeed bool) (domain.Payment, 
 	if err := order.ChangeStatus(next, actor); err != nil {
 		return domain.Payment{}, err
 	}
-	if err := s.orders.Save(order); err != nil {
+	if err := s.orders.Save(order, expectedStatus); err != nil {
 		return domain.Payment{}, err
 	}
 	return payment, nil

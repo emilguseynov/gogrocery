@@ -7,6 +7,7 @@ import (
 
 	"gogrocery/internal/domain"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -26,17 +27,22 @@ func (r *CartPostgres) Create(cart domain.Cart) (domain.Cart, error) {
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 
+	// Insert the cart and return its generated ID.
 	query := `
--- to be implemented
-`
+		INSERT INTO carts (customer_id, store_id)
+		VALUES ($1, $2)
+		RETURNING id;
+	`
 	err = tx.QueryRow(ctx, query, cart.CustomerID, cart.StoreID).Scan(&cart.ID)
 	if err != nil {
 		return domain.Cart{}, fmt.Errorf("create cart: %w", err)
 	}
 
+	// Insert one product and quantity for the new cart.
 	itemsQuery := `
--- to be implemented
-`
+		INSERT INTO cart_items (cart_id, product_id, quantity)
+		VALUES ($1, $2, $3);
+	`
 	for _, item := range cart.Items {
 		_, err := tx.Exec(ctx, itemsQuery, cart.ID, item.ProductID, item.Quantity)
 		if err != nil {
@@ -50,52 +56,90 @@ func (r *CartPostgres) Create(cart domain.Cart) (domain.Cart, error) {
 	return cart, nil
 }
 
-func (r *CartPostgres) Save(cart domain.Cart) error {
+// AddItem increments the stored quantity so concurrent additions accumulate.
+func (r *CartPostgres) AddItem(cartID, productID, quantity int64) error {
 	ctx := context.Background()
 	tx, err := r.pool.Begin(ctx)
 	if err != nil {
-		return fmt.Errorf("save cart %d: %w", cart.ID, err)
+		return fmt.Errorf("add item to cart: %w", err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
+	if err := performLockQuery(ctx, tx, cartID); err != nil {
+		return err
+	}
 
-	query := `
--- to be implemented
-`
-	tag, err := tx.Exec(ctx, query, cart.ID)
+	const query = `
+		INSERT INTO cart_items (cart_id, product_id, quantity)
+		VALUES ($1, $2, $3)
+		ON CONFLICT (cart_id, product_id)
+		DO UPDATE SET quantity = cart_items.quantity + $3;
+	`
+	_, err = tx.Exec(ctx, query, cartID, productID, quantity)
 	if err != nil {
-		return fmt.Errorf("save cart %d: %w", cart.ID, err)
-	}
-	if tag.RowsAffected() == 0 {
-		return ErrCartNotFound
-	}
-
-	deleteItemsQuery := `
--- to be implemented
-`
-	if _, err := tx.Exec(ctx, deleteItemsQuery, cart.ID); err != nil {
-		return fmt.Errorf("save cart %d: %w", cart.ID, err)
-	}
-
-	itemsQuery := `
--- to be implemented
-`
-	for _, item := range cart.Items {
-		_, err := tx.Exec(ctx, itemsQuery, cart.ID, item.ProductID, item.Quantity)
-		if err != nil {
-			return fmt.Errorf("save cart %d: %w", cart.ID, err)
-		}
+		return fmt.Errorf("add product %d to cart %d: %w", productID, cartID, err)
 	}
 
 	if err := tx.Commit(ctx); err != nil {
-		return fmt.Errorf("save cart %d: %w", cart.ID, err)
+		return fmt.Errorf("add item to cart: %w", err)
+	}
+
+	return nil
+}
+
+func (r *CartPostgres) SetQuantity(cartID, productID, quantity int64) error {
+	const query = `
+		UPDATE cart_items
+		SET quantity = $3
+		WHERE cart_id = $1 AND product_id = $2;
+	`
+	tag, err := r.pool.Exec(context.Background(), query, cartID, productID, quantity)
+	if err != nil {
+		return fmt.Errorf("set quantity for product %d in cart %d: %w", productID, cartID, err)
+	}
+	if tag.RowsAffected() == 0 {
+		return ErrCartItemNotFound
 	}
 	return nil
 }
 
-func (r *CartPostgres) CartByID(id int64) (domain.Cart, error) {
-	query := `
--- to be implemented
+func (r *CartPostgres) RemoveItem(cartID, productID int64) error {
+	const query = `
+		DELETE FROM cart_items
+		WHERE cart_id = $1 AND product_id = $2;
+	`
+	tag, err := r.pool.Exec(context.Background(), query, cartID, productID)
+	if err != nil {
+		return fmt.Errorf("remove product %d from cart %d: %w", productID, cartID, err)
+	}
+	if tag.RowsAffected() == 0 {
+		return ErrCartItemNotFound
+	}
+	return nil
+}
+
+func (r *CartPostgres) ClearCart(cartID int64) error {
+	const query = `
+		DELETE FROM cart_items
+		WHERE cart_id = $1;
+	`
+	if _, err := r.pool.Exec(context.Background(), query, cartID); err != nil {
+		return fmt.Errorf("clear cart %d: %w", cartID, err)
+	}
+	return nil
+}
+
+const selectCart = `
+		SELECT c.id, c.customer_id, c.store_id, i.product_id, i.quantity
+		FROM carts c
+		LEFT JOIN cart_items i ON i.cart_id = c.id
 `
+
+func (r *CartPostgres) CartByID(id int64) (domain.Cart, error) {
+	// Load the cart and its items by ID, including carts with no items.
+	const query = selectCart + `
+		WHERE c.id = $1
+		ORDER BY i.product_id;
+	`
 	cart, err := scanCart(r.pool.Query(context.Background(), query, id))
 	if errors.Is(err, ErrCartNotFound) {
 		return domain.Cart{}, ErrCartNotFound
@@ -107,9 +151,11 @@ func (r *CartPostgres) CartByID(id int64) (domain.Cart, error) {
 }
 
 func (r *CartPostgres) ActiveCartByCustomerAndStore(customerID, storeID int64) (domain.Cart, error) {
-	query := `
--- to be implemented
-`
+	// Load the customer's cart for the store and its items, including an empty cart.
+	const query = selectCart + `
+		WHERE c.customer_id = $1 AND c.store_id = $2
+		ORDER BY i.product_id;
+	`
 	cart, err := scanCart(r.pool.Query(context.Background(), query, customerID, storeID))
 	if errors.Is(err, ErrCartNotFound) {
 		return domain.Cart{}, ErrCartNotFound
@@ -118,6 +164,24 @@ func (r *CartPostgres) ActiveCartByCustomerAndStore(customerID, storeID int64) (
 		return domain.Cart{}, fmt.Errorf("active cart %d/%d: %w", customerID, storeID, err)
 	}
 	return cart, nil
+}
+
+// performLockQuery locks the cart until the caller commits or rolls back tx.
+func performLockQuery(ctx context.Context, tx pgx.Tx, cartID int64) error {
+	const query = `
+		SELECT id
+		FROM carts
+		WHERE id = $1
+		FOR UPDATE;`
+	var lockedID int64
+	err := tx.QueryRow(ctx, query, cartID).Scan(&lockedID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ErrCartNotFound
+	}
+	if err != nil {
+		return fmt.Errorf("lock cart %d: %w", cartID, err)
+	}
+	return nil
 }
 
 func scanCart(rows pgxRows, err error) (domain.Cart, error) {

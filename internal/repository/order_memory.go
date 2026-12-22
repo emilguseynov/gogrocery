@@ -1,6 +1,7 @@
 package repository
 
 import (
+	"slices"
 	"sync"
 
 	"gogrocery/internal/domain"
@@ -23,18 +24,22 @@ func (r *OrderMemory) Create(order domain.Order) (domain.Order, error) {
 
 	order.ID = r.nextID
 	r.nextID++
-	r.orders[order.ID] = order
+	r.orders[order.ID] = cloneOrder(order)
 	return order, nil
 }
 
-func (r *OrderMemory) Save(order domain.Order) error {
+func (r *OrderMemory) Save(order domain.Order, expectedStatus domain.OrderStatus) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
-	if _, ok := r.orders[order.ID]; !ok {
+	stored, ok := r.orders[order.ID]
+	if !ok {
 		return ErrOrderNotFound
 	}
-	r.orders[order.ID] = order
+	if stored.Status != expectedStatus {
+		return ErrOrderConflict
+	}
+	r.orders[order.ID] = cloneOrder(order)
 	return nil
 }
 
@@ -46,5 +51,12 @@ func (r *OrderMemory) OrderByID(id int64) (domain.Order, error) {
 	if !ok {
 		return domain.Order{}, ErrOrderNotFound
 	}
-	return order, nil
+	return cloneOrder(order), nil
+}
+
+// cloneOrder keeps unsaved changes to items and history private to the caller.
+func cloneOrder(order domain.Order) domain.Order {
+	order.Items = slices.Clone(order.Items)
+	order.StatusChanges = slices.Clone(order.StatusChanges)
+	return order
 }

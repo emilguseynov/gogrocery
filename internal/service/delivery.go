@@ -46,11 +46,12 @@ func (d *Delivery) Update(operator domain.DevOperator, orderID int64, status dom
 	if err != nil {
 		return domain.Order{}, err
 	}
+	expectedStatus := order.Status
 	actor := strconv.FormatInt(operator.ID, 10)
 	if err := order.ChangeStatus(status, actor); err != nil {
 		return domain.Order{}, err
 	}
-	if err := d.orders.Save(order); err != nil {
+	if err := d.orders.Save(order, expectedStatus); err != nil {
 		return domain.Order{}, err
 	}
 	return order, nil

@@ -181,15 +181,10 @@ func (s *Cart) AddItem(ctx context.Context, customerID, cartID, productID, quant
 		return domain.Cart{}, ErrProductNotInStore
 	}
 
-	if i, ok := lineAt(cart.Items, productID); ok {
-		cart.Items[i].Quantity += quantity
-	} else {
-		cart.Items = append(cart.Items, domain.CartItem{
-			ProductID: productID,
-			Quantity:  quantity,
-		})
+	if err := s.carts.AddItem(cartID, productID, quantity); err != nil {
+		return domain.Cart{}, err
 	}
-	return s.save(cart)
+	return s.carts.CartByID(cartID)
 }
 
 // SetQuantity changes how many units of a product are in the cart.
@@ -197,30 +192,32 @@ func (s *Cart) SetQuantity(customerID, cartID, productID, quantity int64) (domai
 	if err := positiveQuantity(quantity); err != nil {
 		return domain.Cart{}, err
 	}
-	cart, err := s.Get(customerID, cartID)
+	if _, err := s.Get(customerID, cartID); err != nil {
+		return domain.Cart{}, err
+	}
+	err := s.carts.SetQuantity(cartID, productID, quantity)
+	if errors.Is(err, repository.ErrCartItemNotFound) {
+		return domain.Cart{}, CartItemNotFoundError{CartID: cartID, ProductID: productID}
+	}
 	if err != nil {
 		return domain.Cart{}, err
 	}
-	i, ok := lineAt(cart.Items, productID)
-	if !ok {
-		return domain.Cart{}, lineNotFound(cart.ID, productID)
-	}
-	cart.Items[i].Quantity = quantity
-	return s.save(cart)
+	return s.carts.CartByID(cartID)
 }
 
 // RemoveItem removes a product from the cart.
 func (s *Cart) RemoveItem(customerID, cartID, productID int64) (domain.Cart, error) {
-	cart, err := s.Get(customerID, cartID)
+	if _, err := s.Get(customerID, cartID); err != nil {
+		return domain.Cart{}, err
+	}
+	err := s.carts.RemoveItem(cartID, productID)
+	if errors.Is(err, repository.ErrCartItemNotFound) {
+		return domain.Cart{}, CartItemNotFoundError{CartID: cartID, ProductID: productID}
+	}
 	if err != nil {
 		return domain.Cart{}, err
 	}
-	i, ok := lineAt(cart.Items, productID)
-	if !ok {
-		return domain.Cart{}, lineNotFound(cart.ID, productID)
-	}
-	cart.Items = append(cart.Items[:i], cart.Items[i+1:]...)
-	return s.save(cart)
+	return s.carts.CartByID(cartID)
 }
 
 // Checkout turns the customer's cart into an order.
@@ -240,8 +237,7 @@ func (s *Cart) Checkout(ctx context.Context, customerID, cartID int64) (domain.O
 	if err != nil {
 		return domain.Order{}, err
 	}
-	cart.Items = nil
-	if _, err := s.save(cart); err != nil {
+	if err := s.carts.ClearCart(cartID); err != nil {
 		return domain.Order{}, err
 	}
 	return order, nil
@@ -292,6 +288,9 @@ func (s *Cart) StartProcessing(employee domain.DevEmployee, orderID int64) (doma
 	if err != nil {
 		return domain.Order{}, err
 	}
+
+	expectedStatus := order.Status
+
 	if order.StoreID != employee.StoreID {
 		return domain.Order{}, ErrOrderNotAtStore
 	}
@@ -299,7 +298,7 @@ func (s *Cart) StartProcessing(employee domain.DevEmployee, orderID int64) (doma
 	if err := order.ChangeStatus(domain.OrderStoreProcessing, actor); err != nil {
 		return domain.Order{}, err
 	}
-	if err := s.orders.Save(order); err != nil {
+	if err := s.orders.Save(order, expectedStatus); err != nil {
 		return domain.Order{}, err
 	}
 	return order, nil
@@ -318,6 +317,7 @@ func (s *Cart) Fulfill(ctx context.Context, employee domain.DevEmployee, orderID
 	if err != nil {
 		return domain.Order{}, err
 	}
+	expectedStatus := order.Status
 	if order.StoreID != employee.StoreID {
 		return domain.Order{}, ErrOrderNotAtStore
 	}
@@ -357,7 +357,7 @@ func (s *Cart) Fulfill(ctx context.Context, employee domain.DevEmployee, orderID
 	if err := order.ChangeStatus(domain.OrderConfirmed, strconv.FormatInt(employee.ID, 10)); err != nil {
 		return domain.Order{}, err
 	}
-	if err := s.orders.Save(order); err != nil {
+	if err := s.orders.Save(order, expectedStatus); err != nil {
 		return domain.Order{}, err
 	}
 	return order, nil
@@ -381,29 +381,9 @@ func availableFulfillment(ctx context.Context, catalog *Catalog, storeID, produc
 	return offer.Quantity, nil
 }
 
-func (s *Cart) save(cart domain.Cart) (domain.Cart, error) {
-	if err := s.carts.Save(cart); err != nil {
-		return domain.Cart{}, err
-	}
-	return cart, nil
-}
-
 func positiveQuantity(quantity int64) error {
 	if quantity <= 0 {
 		return ErrInvalidQuantity
 	}
 	return nil
-}
-
-func lineAt(items []domain.CartItem, productID int64) (int, bool) {
-	for i := range items {
-		if items[i].ProductID == productID {
-			return i, true
-		}
-	}
-	return 0, false
-}
-
-func lineNotFound(cartID, productID int64) error {
-	return CartItemNotFoundError{CartID: cartID, ProductID: productID}
 }

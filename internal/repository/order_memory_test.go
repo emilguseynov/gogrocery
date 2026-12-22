@@ -7,6 +7,42 @@ import (
 	"gogrocery/internal/domain"
 )
 
+func TestOrderMemoryRejectsStaleSave(t *testing.T) {
+	orders := NewOrderMemory()
+	order, err := orders.Create(domain.Order{
+		Status: domain.OrderPlaced,
+		Items:  []domain.OrderItem{{ProductID: 1, Quantity: 2}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	stale, err := orders.OrderByID(order.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := order.ChangeStatus(domain.OrderCancelled, "1"); err != nil {
+		t.Fatal(err)
+	}
+	if err := orders.Save(order, domain.OrderPlaced); err != nil {
+		t.Fatal(err)
+	}
+	if err := stale.ChangeStatus(domain.OrderStoreProcessing, "2"); err != nil {
+		t.Fatal(err)
+	}
+	stale.Items[0].FulfilledQuantity = 1
+	if err := orders.Save(stale, domain.OrderPlaced); !errors.Is(err, ErrOrderConflict) {
+		t.Fatalf("stale save: got %v, want ErrOrderConflict", err)
+	}
+	got, err := orders.OrderByID(order.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Status != domain.OrderCancelled || len(got.StatusChanges) != 1 ||
+		got.StatusChanges[0].To != domain.OrderCancelled || got.Items[0].FulfilledQuantity != 0 {
+		t.Fatalf("stale save changed the stored order: %+v", got)
+	}
+}
+
 func TestOrderMemorySave(t *testing.T) {
 	var orders OrderRepository = NewOrderMemory()
 
@@ -48,7 +84,7 @@ func TestOrderMemorySave(t *testing.T) {
 		To:    domain.OrderStoreProcessing,
 		Actor: "2",
 	})
-	if err := orders.Save(first); err != nil {
+	if err := orders.Save(first, domain.OrderPlaced); err != nil {
 		t.Fatal(err)
 	}
 
@@ -80,7 +116,7 @@ func TestOrderMemorySave(t *testing.T) {
 
 	missing := first
 	missing.ID = 50
-	if err := orders.Save(missing); !errors.Is(err, ErrOrderNotFound) {
+	if err := orders.Save(missing, domain.OrderPlaced); !errors.Is(err, ErrOrderNotFound) {
 		t.Fatalf("missing order: got %v", err)
 	}
 	if _, err := orders.OrderByID(50); !errors.Is(err, ErrOrderNotFound) {
