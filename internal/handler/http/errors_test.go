@@ -1,4 +1,4 @@
-package handler
+package httphandler
 
 import (
 	"bytes"
@@ -14,6 +14,7 @@ import (
 
 	"gogrocery/internal/domain"
 	"gogrocery/internal/repository"
+	"gogrocery/internal/repository/memory"
 	"gogrocery/internal/service"
 )
 
@@ -44,7 +45,7 @@ type errorCase struct {
 }
 
 func TestHTTPErrorsAreJSON(t *testing.T) {
-	mux := newAPIMux(repository.NewOrderMemory())
+	mux := newAPIMux(memory.NewOrder())
 	customerID := strconv.FormatInt(domain.DevCustomerID, 10)
 	employeeID := strconv.FormatInt(domain.DevEmployeeID, 10)
 	operatorID := strconv.FormatInt(domain.DevOperatorID, 10)
@@ -200,9 +201,9 @@ func sendWithHeader(mux *http.ServeMux, method, path, header, value, body string
 }
 
 func newAPIMux(orders repository.OrderRepository) *http.ServeMux {
-	catalog := service.NewCatalog(repository.NewSampleCatalog())
-	cartService := service.NewCart(repository.NewCartMemory(), orders, &catalog)
-	payService := service.NewPayment(repository.NewPaymentMemory(), orders)
+	catalog := service.NewCatalog(memory.NewSampleCatalog())
+	cartService := service.NewCart(memory.NewCart(), orders, &catalog)
+	payService := service.NewPayment(memory.NewPayment(), orders)
 	deliveryService := service.NewDelivery(orders)
 	catalogHandler := NewCatalog(&catalog)
 	mux := http.NewServeMux()
@@ -225,7 +226,7 @@ func (f failingOrders) OrderByID(int64) (domain.Order, error)       { return dom
 func TestCatalogRepositoryErrorIsInternal(t *testing.T) {
 	const cause = "pgx: dial tcp 10.0.0.5:5432: connection refused"
 	catalog := service.NewCatalog(failingCatalog{err: errors.New(cause)})
-	cartService := service.NewCart(repository.NewCartMemory(), repository.NewOrderMemory(), &catalog)
+	cartService := service.NewCart(memory.NewCart(), memory.NewOrder(), &catalog)
 	mux := http.NewServeMux()
 	catalogHandler := NewCatalog(&catalog)
 	cartHandler := NewCart(&cartService)

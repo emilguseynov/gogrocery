@@ -1,26 +1,30 @@
-package repository
+package memory
 
 import (
 	"errors"
 	"sync"
 
 	"gogrocery/internal/domain"
+	"gogrocery/internal/repository"
 )
 
 var errPaymentExists = errors.New("payment already exists for this order")
 
-// PaymentMemory is the process-local payment store.
-type PaymentMemory struct {
+// Payment is the process-local payment store.
+type Payment struct {
 	mu      sync.Mutex
 	nextID  int64
 	byOrder map[int64]domain.Payment
 }
 
-func NewPaymentMemory() *PaymentMemory {
-	return &PaymentMemory{nextID: 1, byOrder: make(map[int64]domain.Payment)}
+var _ repository.PaymentRepository = (*Payment)(nil)
+
+// NewPayment creates an empty payment repository.
+func NewPayment() *Payment {
+	return &Payment{nextID: 1, byOrder: make(map[int64]domain.Payment)}
 }
 
-func (r *PaymentMemory) Create(payment domain.Payment) (domain.Payment, error) {
+func (r *Payment) Create(payment domain.Payment) (domain.Payment, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
@@ -33,25 +37,25 @@ func (r *PaymentMemory) Create(payment domain.Payment) (domain.Payment, error) {
 	return clonePayment(payment), nil
 }
 
-func (r *PaymentMemory) Save(payment domain.Payment) error {
+func (r *Payment) Save(payment domain.Payment) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
 	current, ok := r.byOrder[payment.OrderID]
 	if !ok || current.ID != payment.ID {
-		return ErrPaymentNotFound
+		return repository.ErrPaymentNotFound
 	}
 	r.byOrder[payment.OrderID] = clonePayment(payment)
 	return nil
 }
 
-func (r *PaymentMemory) PaymentByOrderID(orderID int64) (domain.Payment, error) {
+func (r *Payment) PaymentByOrderID(orderID int64) (domain.Payment, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
 	payment, ok := r.byOrder[orderID]
 	if !ok {
-		return domain.Payment{}, ErrPaymentNotFound
+		return domain.Payment{}, repository.ErrPaymentNotFound
 	}
 	return clonePayment(payment), nil
 }

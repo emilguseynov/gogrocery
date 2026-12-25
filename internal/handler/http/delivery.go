@@ -1,19 +1,14 @@
-package handler
+package httphandler
 
 import (
 	"encoding/json"
 	"errors"
 	"net/http"
-	"strconv"
 
 	"gogrocery/internal/domain"
 	"gogrocery/internal/repository"
 	"gogrocery/internal/service"
 )
-
-// devOperatorHeader supplies the stage-1 delivery operator id.
-// It is a development-only mechanism and is not authentication.
-const devOperatorHeader = "X-Dev-Operator-Id"
 
 type Delivery struct {
 	service *service.Delivery
@@ -73,38 +68,6 @@ func (h *Delivery) Get(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, newOrderResponse(order))
-}
-
-func requireDevOperator(w http.ResponseWriter, r *http.Request) (domain.DevOperator, bool) {
-	raw := r.Header.Get(devOperatorHeader)
-	id, err := strconv.ParseInt(raw, 10, 64)
-	operator := domain.SampleDevOperator()
-	if err != nil || id != operator.ID {
-		writeError(w, http.StatusBadRequest, errorCodeInvalidRequest, "development operator required")
-		return domain.DevOperator{}, false
-	}
-	return operator, true
-}
-
-// allowDeliveryRead accepts the development operator or the development customer.
-func allowDeliveryRead(w http.ResponseWriter, r *http.Request) bool {
-	if devOperatorID(r) {
-		return true
-	}
-	if _, err := devCustomerID(r); err == nil {
-		return true
-	}
-	writeError(w, http.StatusBadRequest, errorCodeInvalidRequest, "development operator or customer required")
-	return false
-}
-
-func devOperatorID(r *http.Request) bool {
-	raw := r.Header.Get(devOperatorHeader)
-	if raw == "" {
-		return false
-	}
-	id, err := strconv.ParseInt(raw, 10, 64)
-	return err == nil && id == domain.DevOperatorID
 }
 
 func writeDeliveryError(w http.ResponseWriter, err error) {

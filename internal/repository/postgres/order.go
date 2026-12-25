@@ -1,4 +1,4 @@
-package repository
+package postgres
 
 import (
 	"context"
@@ -7,21 +7,26 @@ import (
 	"strconv"
 
 	"gogrocery/internal/domain"
+	"gogrocery/internal/repository"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-type OrderPostgres struct {
+// Order stores order data in PostgreSQL.
+type Order struct {
 	pool *pgxpool.Pool
 }
 
-func NewOrderPostgres(pool *pgxpool.Pool) *OrderPostgres {
-	return &OrderPostgres{pool: pool}
+var _ repository.OrderRepository = (*Order)(nil)
+
+// NewOrder creates a order repository backed by pool.
+func NewOrder(pool *pgxpool.Pool) *Order {
+	return &Order{pool: pool}
 }
 
-func (r *OrderPostgres) Create(order domain.Order) (domain.Order, error) {
+func (r *Order) Create(order domain.Order) (domain.Order, error) {
 	ctx := context.Background()
 	tx, err := r.pool.Begin(ctx)
 	if err != nil {
@@ -57,7 +62,7 @@ func (r *OrderPostgres) Create(order domain.Order) (domain.Order, error) {
 	return order, nil
 }
 
-func (r *OrderPostgres) Save(order domain.Order, expectedStatus domain.OrderStatus) error {
+func (r *Order) Save(order domain.Order, expectedStatus domain.OrderStatus) error {
 	ctx := context.Background()
 	tx, err := r.pool.Begin(ctx)
 	if err != nil {
@@ -81,9 +86,9 @@ func (r *OrderPostgres) Save(order domain.Order, expectedStatus domain.OrderStat
 			return fmt.Errorf("check order %d: %w", order.ID, err)
 		}
 		if !exists {
-			return ErrOrderNotFound
+			return repository.ErrOrderNotFound
 		}
-		return ErrOrderConflict
+		return repository.ErrOrderConflict
 	}
 
 	deleteItemsQuery := `
@@ -105,7 +110,7 @@ func (r *OrderPostgres) Save(order domain.Order, expectedStatus domain.OrderStat
 	return nil
 }
 
-func (r *OrderPostgres) OrderByID(id int64) (domain.Order, error) {
+func (r *Order) OrderByID(id int64) (domain.Order, error) {
 	ctx := context.Background()
 
 	tx, err := r.pool.BeginTx(ctx, pgx.TxOptions{
@@ -132,7 +137,7 @@ func (r *OrderPostgres) OrderByID(id int64) (domain.Order, error) {
 		&order.TotalCents,
 	)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return domain.Order{}, ErrOrderNotFound
+		return domain.Order{}, repository.ErrOrderNotFound
 	}
 	if err != nil {
 		return domain.Order{}, fmt.Errorf("order %d: %w", id, err)

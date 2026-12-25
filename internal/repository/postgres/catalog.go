@@ -1,4 +1,4 @@
-package repository
+package postgres
 
 import (
 	"context"
@@ -6,20 +6,25 @@ import (
 	"fmt"
 
 	"gogrocery/internal/domain"
+	"gogrocery/internal/repository"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-type CatalogPostgres struct {
+// Catalog stores catalog data in PostgreSQL.
+type Catalog struct {
 	pool *pgxpool.Pool
 }
 
-func NewCatalogPostgres(pool *pgxpool.Pool) *CatalogPostgres {
-	return &CatalogPostgres{pool: pool}
+var _ repository.CatalogRepository = (*Catalog)(nil)
+
+// NewCatalog creates a catalog repository backed by pool.
+func NewCatalog(pool *pgxpool.Pool) *Catalog {
+	return &Catalog{pool: pool}
 }
 
-func (c *CatalogPostgres) Stores(ctx context.Context) ([]domain.Store, error) {
+func (c *Catalog) Stores(ctx context.Context) ([]domain.Store, error) {
 	query := `
 		SELECT id, name, is_active
 		FROM stores
@@ -54,7 +59,7 @@ func (c *CatalogPostgres) Stores(ctx context.Context) ([]domain.Store, error) {
 	return stores, nil
 }
 
-func (c *CatalogPostgres) Store(ctx context.Context, id int64) (domain.Store, bool, error) {
+func (c *Catalog) Store(ctx context.Context, id int64) (domain.Store, bool, error) {
 	query := `
 		SELECT id, name, is_active
 		FROM stores
@@ -75,7 +80,7 @@ func (c *CatalogPostgres) Store(ctx context.Context, id int64) (domain.Store, bo
 	return store, true, nil
 }
 
-func (c *CatalogPostgres) Product(ctx context.Context, id int64) (domain.Product, bool, error) {
+func (c *Catalog) Product(ctx context.Context, id int64) (domain.Product, bool, error) {
 	query := `
 		SELECT id, name, category_id, measure_unit
 		FROM products
@@ -97,7 +102,7 @@ func (c *CatalogPostgres) Product(ctx context.Context, id int64) (domain.Product
 	return product, true, nil
 }
 
-func (c *CatalogPostgres) Category(ctx context.Context, id int64) (domain.Category, bool, error) {
+func (c *Catalog) Category(ctx context.Context, id int64) (domain.Category, bool, error) {
 	query := `
 		SELECT id, name
 		FROM categories
@@ -117,7 +122,7 @@ func (c *CatalogPostgres) Category(ctx context.Context, id int64) (domain.Catego
 	return category, true, nil
 }
 
-func (c *CatalogPostgres) OffersByStore(ctx context.Context, storeID int64) ([]domain.StoreOffer, error) {
+func (c *Catalog) OffersByStore(ctx context.Context, storeID int64) ([]domain.StoreOffer, error) {
 	query := `
 		SELECT sp.store_id, sp.product_id, sp.price_cents, sp.is_active, COALESCE(i.quantity, 0)
 		FROM store_products sp
@@ -155,7 +160,7 @@ func (c *CatalogPostgres) OffersByStore(ctx context.Context, storeID int64) ([]d
 
 // SetOfferQuantity sets the current stock for one store product.
 // It returns false when that offer does not exist.
-func (c *CatalogPostgres) SetOfferQuantity(ctx context.Context, storeID, productID, quantity int64) (bool, error) {
+func (c *Catalog) SetOfferQuantity(ctx context.Context, storeID, productID, quantity int64) (bool, error) {
 	query := `
 		UPDATE inventory 
 		SET quantity = $3

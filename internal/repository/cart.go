@@ -1,3 +1,4 @@
+// Package repository defines storage interfaces and errors shared by the services and storage backends.
 package repository
 
 import (

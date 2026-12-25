@@ -1,4 +1,4 @@
-package handler
+package httphandler
 
 import (
 	"bytes"
@@ -8,7 +8,7 @@ import (
 	"testing"
 
 	"gogrocery/internal/domain"
-	"gogrocery/internal/repository"
+	"gogrocery/internal/repository/memory"
 	"gogrocery/internal/service"
 )
 
@@ -155,11 +155,11 @@ type paymentTxnBody struct {
 	AmountCents int64                         `json:"amountCents"`
 }
 
-func newPaymentMux() (*http.ServeMux, *repository.OrderMemory) {
-	catalog := service.NewCatalog(repository.NewSampleCatalog())
-	orders := repository.NewOrderMemory()
-	cartService := service.NewCart(repository.NewCartMemory(), orders, &catalog)
-	payService := service.NewPayment(repository.NewPaymentMemory(), orders)
+func newPaymentMux() (*http.ServeMux, *memory.Order) {
+	catalog := service.NewCatalog(memory.NewSampleCatalog())
+	orders := memory.NewOrder()
+	cartService := service.NewCart(memory.NewCart(), orders, &catalog)
+	payService := service.NewPayment(memory.NewPayment(), orders)
 	mux := http.NewServeMux()
 	NewCart(&cartService).Register(mux)
 	NewPayment(&payService).Register(mux)

@@ -1,4 +1,4 @@
-package repository
+package memory
 
 import (
 	"errors"
@@ -7,13 +7,14 @@ import (
 	"testing"
 
 	"gogrocery/internal/domain"
+	"gogrocery/internal/repository"
 )
 
 func TestCartMemoryItemChanges(t *testing.T) {
-	testCartItemChanges(t, NewCartMemory())
+	testCartItemChanges(t, NewCart())
 }
 
-func testCartItemChanges(t *testing.T, carts CartRepository) {
+func testCartItemChanges(t *testing.T, carts repository.CartRepository) {
 	t.Helper()
 	cart, err := carts.Create(domain.Cart{
 		CustomerID: 1,
@@ -66,10 +67,10 @@ func testCartItemChanges(t *testing.T, carts CartRepository) {
 		t.Fatal(err)
 	}
 	checkItems(cart.ID, first)
-	if err := carts.RemoveItem(cart.ID, 2); !errors.Is(err, ErrCartItemNotFound) {
+	if err := carts.RemoveItem(cart.ID, 2); !errors.Is(err, repository.ErrCartItemNotFound) {
 		t.Fatalf("remove missing item: got %v", err)
 	}
-	if err := carts.SetQuantity(cart.ID, 2, 5); !errors.Is(err, ErrCartItemNotFound) {
+	if err := carts.SetQuantity(cart.ID, 2, 5); !errors.Is(err, repository.ErrCartItemNotFound) {
 		t.Fatalf("set missing item: got %v", err)
 	}
 	if err := carts.ClearCart(cart.ID); err != nil {

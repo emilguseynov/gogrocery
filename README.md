@@ -1,12 +1,12 @@
 # GroceryGo
 
-Stage 1 is a small HTTP API for browsing a grocery catalog, filling a cart, checking out, fulfilling an order, paying, and marking delivery. All data is in memory. Restarting the process clears stores' stock changes, carts, orders, and payments and loads the sample catalog again.
+GroceryGo is a small HTTP API for browsing a grocery catalog, filling a cart, checking out, fulfilling an order, paying, and marking delivery. The API keeps all data in memory. Restarting the process clears stores' stock changes, carts, orders, and payments and loads the sample catalog again.
 
 Prices are integer cents (`priceCents`, `totalCents`, `amountCents`). There are no floating-point prices.
 
 ## Run
 
-From the repository root:
+Startup checks the PostgreSQL connection. Export `DATABASE_URL` for a running database using [.env.example](.env.example) as a guide. The server reads the environment directly. Run this command from the repository root.
 
 ```bash
 go run ./cmd/api
@@ -25,6 +25,25 @@ curl -s http://localhost:8080/healthz
 ```
 
 Restart the server before the walkthrough below. On a fresh process the first cart id is `1`, the first order id is `1`, and the next order id is `2`.
+
+## Project layout
+
+The project follows the [Go project layout](https://github.com/golang-standards/project-layout) convention. [cmd/api](cmd/api) starts the server. Private code lives under `internal/`.
+
+```text
+internal/
+├── app/                 Server lifecycle and route registration
+├── domain/              Business entities and rules
+├── handler/http/        HTTP requests, responses, and development identities
+├── repository/          Storage interfaces and shared errors
+│   ├── memory/          In-memory stores and sample catalog
+│   └── postgres/        PostgreSQL connection pool and SQL implementations
+└── service/             Cart, catalog, order, payment, and delivery operations
+```
+
+Start at [app/router.go](internal/app/router.go) to see how handlers share services and repositories. To trace fulfillment, follow [the HTTP handler](internal/handler/http/order.go) into [the service](internal/service/order.go) and [the order rules](internal/domain/order.go).
+
+Run `go test ./...` without a database. Tests live beside the code they exercise.
 
 ## Development identities
 

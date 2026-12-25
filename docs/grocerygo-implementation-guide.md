@@ -90,7 +90,7 @@ Make state changes explicit and validate legal transitions in one place. Add sta
 
 ### 8. Expose and document the first API
 
-Add HTTP handlers for the flows implemented so far under `internal/handler/http`. Handlers parse requests, validate basic input shape, call services, and map results to HTTP responses. `cmd/api` starts the server and registers those handlers. Keep business decisions in services/domain code.
+Add HTTP handlers for the flows implemented so far under `internal/handler/http`. Handlers parse requests, validate basic input shape, call services, and map results to HTTP responses. `cmd/api` calls `internal/app` to register the handlers and run the server. Keep business decisions in services/domain code.
 
 Document the API paths, request/response shapes, and error responses before adding more clients. Add a lightweight health endpoint and graceful shutdown. At this stage the app should run locally without PostgreSQL, Redis, Kafka, Docker, or external accounts.
 
@@ -137,7 +137,7 @@ Gin is required. The high-level specification selects it for HTTP routing and re
 
 ### 13. Serve the API with Gin
 
-Add `github.com/gin-gonic/gin`. Register every current route on a Gin engine from `cmd/api`. Handlers under `internal/handler` use Gin's request and response types. Keep `GET /healthz` and graceful shutdown. The README examples and the handler tests keep the same contract.
+Add `github.com/gin-gonic/gin`. Register every current route on a Gin engine in `internal/app`. Handlers under `internal/handler/http` use Gin's request and response types. Keep `GET /healthz` and graceful shutdown. The README examples and the handler tests keep the same contract.
 
 ### 14. Add Gin middleware
 

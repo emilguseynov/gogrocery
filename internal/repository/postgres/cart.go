@@ -1,4 +1,4 @@
-package repository
+package postgres
 
 import (
 	"context"
@@ -6,20 +6,25 @@ import (
 	"fmt"
 
 	"gogrocery/internal/domain"
+	"gogrocery/internal/repository"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-type CartPostgres struct {
+// Cart stores cart data in PostgreSQL.
+type Cart struct {
 	pool *pgxpool.Pool
 }
 
-func NewCartPostgres(pool *pgxpool.Pool) *CartPostgres {
-	return &CartPostgres{pool: pool}
+var _ repository.CartRepository = (*Cart)(nil)
+
+// NewCart creates a cart repository backed by pool.
+func NewCart(pool *pgxpool.Pool) *Cart {
+	return &Cart{pool: pool}
 }
 
-func (r *CartPostgres) Create(cart domain.Cart) (domain.Cart, error) {
+func (r *Cart) Create(cart domain.Cart) (domain.Cart, error) {
 	ctx := context.Background()
 	tx, err := r.pool.Begin(ctx)
 	if err != nil {
@@ -57,7 +62,7 @@ func (r *CartPostgres) Create(cart domain.Cart) (domain.Cart, error) {
 }
 
 // AddItem increments the stored quantity so concurrent additions accumulate.
-func (r *CartPostgres) AddItem(cartID, productID, quantity int64) error {
+func (r *Cart) AddItem(cartID, productID, quantity int64) error {
 	ctx := context.Background()
 	tx, err := r.pool.Begin(ctx)
 	if err != nil {
@@ -86,7 +91,7 @@ func (r *CartPostgres) AddItem(cartID, productID, quantity int64) error {
 	return nil
 }
 
-func (r *CartPostgres) SetQuantity(cartID, productID, quantity int64) error {
+func (r *Cart) SetQuantity(cartID, productID, quantity int64) error {
 	const query = `
 		UPDATE cart_items
 		SET quantity = $3
@@ -97,12 +102,12 @@ func (r *CartPostgres) SetQuantity(cartID, productID, quantity int64) error {
 		return fmt.Errorf("set quantity for product %d in cart %d: %w", productID, cartID, err)
 	}
 	if tag.RowsAffected() == 0 {
-		return ErrCartItemNotFound
+		return repository.ErrCartItemNotFound
 	}
 	return nil
 }
 
-func (r *CartPostgres) RemoveItem(cartID, productID int64) error {
+func (r *Cart) RemoveItem(cartID, productID int64) error {
 	const query = `
 		DELETE FROM cart_items
 		WHERE cart_id = $1 AND product_id = $2;
@@ -112,12 +117,12 @@ func (r *CartPostgres) RemoveItem(cartID, productID int64) error {
 		return fmt.Errorf("remove product %d from cart %d: %w", productID, cartID, err)
 	}
 	if tag.RowsAffected() == 0 {
-		return ErrCartItemNotFound
+		return repository.ErrCartItemNotFound
 	}
 	return nil
 }
 
-func (r *CartPostgres) ClearCart(cartID int64) error {
+func (r *Cart) ClearCart(cartID int64) error {
 	const query = `
 		DELETE FROM cart_items
 		WHERE cart_id = $1;
@@ -134,15 +139,15 @@ const selectCart = `
 		LEFT JOIN cart_items i ON i.cart_id = c.id
 `
 
-func (r *CartPostgres) CartByID(id int64) (domain.Cart, error) {
+func (r *Cart) CartByID(id int64) (domain.Cart, error) {
 	// Load the cart and its items by ID, including carts with no items.
 	const query = selectCart + `
 		WHERE c.id = $1
 		ORDER BY i.product_id;
 	`
 	cart, err := scanCart(r.pool.Query(context.Background(), query, id))
-	if errors.Is(err, ErrCartNotFound) {
-		return domain.Cart{}, ErrCartNotFound
+	if errors.Is(err, repository.ErrCartNotFound) {
+		return domain.Cart{}, repository.ErrCartNotFound
 	}
 	if err != nil {
 		return domain.Cart{}, fmt.Errorf("cart %d: %w", id, err)
@@ -150,15 +155,15 @@ func (r *CartPostgres) CartByID(id int64) (domain.Cart, error) {
 	return cart, nil
 }
 
-func (r *CartPostgres) ActiveCartByCustomerAndStore(customerID, storeID int64) (domain.Cart, error) {
+func (r *Cart) ActiveCartByCustomerAndStore(customerID, storeID int64) (domain.Cart, error) {
 	// Load the customer's cart for the store and its items, including an empty cart.
 	const query = selectCart + `
 		WHERE c.customer_id = $1 AND c.store_id = $2
 		ORDER BY i.product_id;
 	`
 	cart, err := scanCart(r.pool.Query(context.Background(), query, customerID, storeID))
-	if errors.Is(err, ErrCartNotFound) {
-		return domain.Cart{}, ErrCartNotFound
+	if errors.Is(err, repository.ErrCartNotFound) {
+		return domain.Cart{}, repository.ErrCartNotFound
 	}
 	if err != nil {
 		return domain.Cart{}, fmt.Errorf("active cart %d/%d: %w", customerID, storeID, err)
@@ -176,7 +181,7 @@ func performLockQuery(ctx context.Context, tx pgx.Tx, cartID int64) error {
 	var lockedID int64
 	err := tx.QueryRow(ctx, query, cartID).Scan(&lockedID)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return ErrCartNotFound
+		return repository.ErrCartNotFound
 	}
 	if err != nil {
 		return fmt.Errorf("lock cart %d: %w", cartID, err)
@@ -216,7 +221,7 @@ func scanCart(rows pgxRows, err error) (domain.Cart, error) {
 		return domain.Cart{}, err
 	}
 	if !found {
-		return domain.Cart{}, ErrCartNotFound
+		return domain.Cart{}, repository.ErrCartNotFound
 	}
 	return cart, nil
 }

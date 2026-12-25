@@ -6,11 +6,11 @@ import (
 	"testing"
 
 	"gogrocery/internal/domain"
-	"gogrocery/internal/repository"
+	"gogrocery/internal/repository/memory"
 )
 
 func TestCatalogBrowse(t *testing.T) {
-	catalog := NewCatalog(repository.NewSampleCatalog())
+	catalog := NewCatalog(memory.NewSampleCatalog())
 
 	stores, err := catalog.ActiveStores(context.Background())
 	if err != nil {

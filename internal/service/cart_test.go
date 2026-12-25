@@ -7,13 +7,13 @@ import (
 	"testing"
 
 	"gogrocery/internal/domain"
-	"gogrocery/internal/repository"
+	"gogrocery/internal/repository/memory"
 )
 
 func TestOpen(t *testing.T) {
-	catalog := NewCatalog(repository.NewSampleCatalog())
-	carts := repository.NewCartMemory()
-	svc := NewCart(carts, repository.NewOrderMemory(), &catalog)
+	catalog := NewCatalog(memory.NewSampleCatalog())
+	carts := memory.NewCart()
+	svc := NewCart(carts, memory.NewOrder(), &catalog)
 
 	first, err := svc.Open(context.Background(), domain.DevCustomerID, 2)
 	if err != nil {
@@ -61,9 +61,9 @@ func TestOpen(t *testing.T) {
 }
 
 func TestView(t *testing.T) {
-	catalog := NewCatalog(repository.NewSampleCatalog())
-	carts := repository.NewCartMemory()
-	svc := NewCart(carts, repository.NewOrderMemory(), &catalog)
+	catalog := NewCatalog(memory.NewSampleCatalog())
+	carts := memory.NewCart()
+	svc := NewCart(carts, memory.NewOrder(), &catalog)
 
 	cart, err := svc.Open(context.Background(), domain.DevCustomerID, 1)
 	if err != nil {
@@ -114,9 +114,9 @@ func TestView(t *testing.T) {
 }
 
 func TestSetQuantity(t *testing.T) {
-	catalog := NewCatalog(repository.NewSampleCatalog())
-	carts := repository.NewCartMemory()
-	svc := NewCart(carts, repository.NewOrderMemory(), &catalog)
+	catalog := NewCatalog(memory.NewSampleCatalog())
+	carts := memory.NewCart()
+	svc := NewCart(carts, memory.NewOrder(), &catalog)
 
 	cart, err := svc.Open(context.Background(), domain.DevCustomerID, 2)
 	if err != nil {
@@ -160,9 +160,9 @@ func TestSetQuantity(t *testing.T) {
 }
 
 func TestAddItem(t *testing.T) {
-	catalog := NewCatalog(repository.NewSampleCatalog())
-	carts := repository.NewCartMemory()
-	orders := repository.NewOrderMemory()
+	catalog := NewCatalog(memory.NewSampleCatalog())
+	carts := memory.NewCart()
+	orders := memory.NewOrder()
 	svc := NewCart(carts, orders, &catalog)
 
 	created, err := carts.Create(domain.Cart{CustomerID: domain.DevCustomerID, StoreID: 2})
@@ -230,9 +230,9 @@ func assertStoredItems(t *testing.T, svc *Cart, cartID int64, want []domain.Cart
 }
 
 func TestRemoveItem(t *testing.T) {
-	catalog := NewCatalog(repository.NewSampleCatalog())
-	carts := repository.NewCartMemory()
-	svc := NewCart(carts, repository.NewOrderMemory(), &catalog)
+	catalog := NewCatalog(memory.NewSampleCatalog())
+	carts := memory.NewCart()
+	svc := NewCart(carts, memory.NewOrder(), &catalog)
 
 	created, err := carts.Create(domain.Cart{CustomerID: domain.DevCustomerID, StoreID: 2})
 	if err != nil {
@@ -269,9 +269,9 @@ func TestRemoveItem(t *testing.T) {
 }
 
 func TestCheckout(t *testing.T) {
-	catalog := NewCatalog(repository.NewSampleCatalog())
-	carts := repository.NewCartMemory()
-	orders := repository.NewOrderMemory()
+	catalog := NewCatalog(memory.NewSampleCatalog())
+	carts := memory.NewCart()
+	orders := memory.NewOrder()
 	svc := NewCart(carts, orders, &catalog)
 
 	created, err := carts.Create(domain.Cart{CustomerID: domain.DevCustomerID, StoreID: 2})

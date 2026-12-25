@@ -1,4 +1,4 @@
-package handler
+package httphandler
 
 import (
 	"bytes"
@@ -8,7 +8,7 @@ import (
 	"testing"
 
 	"gogrocery/internal/domain"
-	"gogrocery/internal/repository"
+	"gogrocery/internal/repository/memory"
 	"gogrocery/internal/service"
 )
 
@@ -98,11 +98,11 @@ func TestDeliveryHTTP(t *testing.T) {
 	assertDeliveryBody(t, seen, paid.ID, domain.OrderOutForDelivery, domain.OrderDelivered, 7)
 }
 
-func newDeliveryMux() (*http.ServeMux, *repository.OrderMemory) {
-	catalog := service.NewCatalog(repository.NewSampleCatalog())
-	orders := repository.NewOrderMemory()
-	cartService := service.NewCart(repository.NewCartMemory(), orders, &catalog)
-	payService := service.NewPayment(repository.NewPaymentMemory(), orders)
+func newDeliveryMux() (*http.ServeMux, *memory.Order) {
+	catalog := service.NewCatalog(memory.NewSampleCatalog())
+	orders := memory.NewOrder()
+	cartService := service.NewCart(memory.NewCart(), orders, &catalog)
+	payService := service.NewPayment(memory.NewPayment(), orders)
 	deliveryService := service.NewDelivery(orders)
 	mux := http.NewServeMux()
 	NewCart(&cartService).Register(mux)
@@ -134,7 +134,7 @@ func doDeliveryPath(t *testing.T, mux *http.ServeMux, method, path, header, valu
 	return rec
 }
 
-func assertStoredHTTP(t *testing.T, orders *repository.OrderMemory, orderID int64, status domain.OrderStatus, changes int) {
+func assertStoredHTTP(t *testing.T, orders *memory.Order, orderID int64, status domain.OrderStatus, changes int) {
 	t.Helper()
 	got := storedOrder(t, orders, orderID)
 	if got.Status != status || len(got.StatusChanges) != changes {

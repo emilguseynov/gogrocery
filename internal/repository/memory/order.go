@@ -1,24 +1,28 @@
-package repository
+package memory
 
 import (
 	"slices"
 	"sync"
 
 	"gogrocery/internal/domain"
+	"gogrocery/internal/repository"
 )
 
-// OrderMemory is the process-local order store.
-type OrderMemory struct {
+// Order is the process-local order store.
+type Order struct {
 	mu     sync.Mutex
 	nextID int64
 	orders map[int64]domain.Order
 }
 
-func NewOrderMemory() *OrderMemory {
-	return &OrderMemory{nextID: 1, orders: make(map[int64]domain.Order)}
+var _ repository.OrderRepository = (*Order)(nil)
+
+// NewOrder creates an empty order repository.
+func NewOrder() *Order {
+	return &Order{nextID: 1, orders: make(map[int64]domain.Order)}
 }
 
-func (r *OrderMemory) Create(order domain.Order) (domain.Order, error) {
+func (r *Order) Create(order domain.Order) (domain.Order, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
@@ -28,28 +32,28 @@ func (r *OrderMemory) Create(order domain.Order) (domain.Order, error) {
 	return order, nil
 }
 
-func (r *OrderMemory) Save(order domain.Order, expectedStatus domain.OrderStatus) error {
+func (r *Order) Save(order domain.Order, expectedStatus domain.OrderStatus) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
 	stored, ok := r.orders[order.ID]
 	if !ok {
-		return ErrOrderNotFound
+		return repository.ErrOrderNotFound
 	}
 	if stored.Status != expectedStatus {
-		return ErrOrderConflict
+		return repository.ErrOrderConflict
 	}
 	r.orders[order.ID] = cloneOrder(order)
 	return nil
 }
 
-func (r *OrderMemory) OrderByID(id int64) (domain.Order, error) {
+func (r *Order) OrderByID(id int64) (domain.Order, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
 	order, ok := r.orders[id]
 	if !ok {
-		return domain.Order{}, ErrOrderNotFound
+		return domain.Order{}, repository.ErrOrderNotFound
 	}
 	return cloneOrder(order), nil
 }

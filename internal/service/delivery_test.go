@@ -9,6 +9,7 @@ import (
 
 	"gogrocery/internal/domain"
 	"gogrocery/internal/repository"
+	"gogrocery/internal/repository/memory"
 )
 
 // The operator moves a fulfilled and paid order to OUT_FOR_DELIVERY, then to
@@ -108,7 +109,7 @@ func TestDeliveryConcurrentUpdate(t *testing.T) {
 
 	for round := 0; round < rounds; round++ {
 		cart, payments, _, orders := newDeliveryFixture(t)
-		reads := &readBarrier{OrderMemory: orders}
+		reads := &readBarrier{Order: orders}
 		delivery := NewDelivery(reads)
 		paid := paidOrder(t, cart, payments, employee, domain.CartItem{ProductID: 1, Quantity: 2})
 
@@ -158,7 +159,7 @@ func TestDeliveryConcurrentUpdate(t *testing.T) {
 // status; a lock lets the first read return after the wait and the second
 // read see its save.
 type readBarrier struct {
-	*repository.OrderMemory
+	*memory.Order
 	mu      sync.Mutex
 	want    int
 	arrived int
@@ -178,7 +179,7 @@ func (r *readBarrier) disarm() {
 }
 
 func (r *readBarrier) OrderByID(id int64) (domain.Order, error) {
-	order, err := r.OrderMemory.OrderByID(id)
+	order, err := r.Order.OrderByID(id)
 	r.mu.Lock()
 	release := r.release
 	if release != nil {
@@ -198,7 +199,7 @@ func (r *readBarrier) OrderByID(id int64) (domain.Order, error) {
 	return order, err
 }
 
-func newDeliveryFixture(t *testing.T) (*Cart, *Payment, *Delivery, *repository.OrderMemory) {
+func newDeliveryFixture(t *testing.T) (*Cart, *Payment, *Delivery, *memory.Order) {
 	t.Helper()
 	cart, payments, orders := newPayFixture(t)
 	delivery := NewDelivery(orders)
@@ -222,7 +223,7 @@ func paidOrder(t *testing.T, cart *Cart, payments *Payment, employee domain.DevE
 }
 
 // setStatus stores a state the HTTP flow cannot leave an order in.
-func setStatus(t *testing.T, orders *repository.OrderMemory, orderID int64, status domain.OrderStatus) {
+func setStatus(t *testing.T, orders *memory.Order, orderID int64, status domain.OrderStatus) {
 	t.Helper()
 	order, err := orders.OrderByID(orderID)
 	if err != nil {
@@ -237,7 +238,7 @@ func setStatus(t *testing.T, orders *repository.OrderMemory, orderID int64, stat
 	}
 }
 
-func assertDeliveryRejected(t *testing.T, delivery *Delivery, orders *repository.OrderMemory, orderID int64, target, status domain.OrderStatus, changes int) {
+func assertDeliveryRejected(t *testing.T, delivery *Delivery, orders *memory.Order, orderID int64, target, status domain.OrderStatus, changes int) {
 	t.Helper()
 	if _, err := delivery.Update(domain.SampleDevOperator(), orderID, target); !errors.Is(err, domain.ErrStatusChangeNotAllowed) {
 		t.Fatalf("order %d %s to %s: got %v, want %v", orderID, status, target, err, domain.ErrStatusChangeNotAllowed)
@@ -245,7 +246,7 @@ func assertDeliveryRejected(t *testing.T, delivery *Delivery, orders *repository
 	assertStored(t, orders, orderID, status, changes)
 }
 
-func assertStored(t *testing.T, orders *repository.OrderMemory, orderID int64, status domain.OrderStatus, changes int) domain.Order {
+func assertStored(t *testing.T, orders *memory.Order, orderID int64, status domain.OrderStatus, changes int) domain.Order {
 	t.Helper()
 	order, err := orders.OrderByID(orderID)
 	if err != nil {

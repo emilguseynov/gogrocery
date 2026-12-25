@@ -1,4 +1,4 @@
-package handler
+package httphandler
 
 import (
 	"context"
@@ -8,7 +8,7 @@ import (
 	"testing"
 
 	"gogrocery/internal/domain"
-	"gogrocery/internal/repository"
+	"gogrocery/internal/repository/memory"
 	"gogrocery/internal/service"
 )
 
@@ -104,10 +104,10 @@ func placeHTTPOrder(t *testing.T, mux *http.ServeMux, storeID int64) orderRespon
 }
 
 // newProcessingMux registers only the cart handler. Start-processing is one of its routes.
-func newProcessingMux() (*http.ServeMux, *repository.OrderMemory) {
-	catalog := service.NewCatalog(repository.NewSampleCatalog())
-	orders := repository.NewOrderMemory()
-	cartService := service.NewCart(repository.NewCartMemory(), orders, &catalog)
+func newProcessingMux() (*http.ServeMux, *memory.Order) {
+	catalog := service.NewCatalog(memory.NewSampleCatalog())
+	orders := memory.NewOrder()
+	cartService := service.NewCart(memory.NewCart(), orders, &catalog)
 	h := NewCart(&cartService)
 	mux := http.NewServeMux()
 	h.Register(mux)
@@ -132,7 +132,7 @@ func postProcessing(t *testing.T, mux *http.ServeMux, path, employeeID string, w
 	return rec
 }
 
-func storedOrder(t *testing.T, orders *repository.OrderMemory, id int64) domain.Order {
+func storedOrder(t *testing.T, orders *memory.Order, id int64) domain.Order {
 	t.Helper()
 	order, err := orders.OrderByID(id)
 	if err != nil {
@@ -272,10 +272,10 @@ func placeHTTPLine(t *testing.T, mux *http.ServeMux, storeID, productID, quantit
 	return order
 }
 
-func newFulfillMux() (*http.ServeMux, *repository.OrderMemory, *service.Catalog) {
-	catalog := service.NewCatalog(repository.NewSampleCatalog())
-	orders := repository.NewOrderMemory()
-	cartService := service.NewCart(repository.NewCartMemory(), orders, &catalog)
+func newFulfillMux() (*http.ServeMux, *memory.Order, *service.Catalog) {
+	catalog := service.NewCatalog(memory.NewSampleCatalog())
+	orders := memory.NewOrder()
+	cartService := service.NewCart(memory.NewCart(), orders, &catalog)
 	h := NewCart(&cartService)
 	mux := http.NewServeMux()
 	h.Register(mux)

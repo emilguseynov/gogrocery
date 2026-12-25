@@ -1,10 +1,11 @@
-package repository
+package memory
 
 import (
 	"context"
 	"sync"
 
 	"gogrocery/internal/domain"
+	"gogrocery/internal/repository"
 )
 
 // SampleCatalog is the in-memory catalog used in local development.
@@ -17,6 +18,9 @@ type SampleCatalog struct {
 	offers     []domain.StoreOffer
 }
 
+var _ repository.CatalogRepository = (*SampleCatalog)(nil)
+
+// NewSampleCatalog loads the development catalog with fresh stock.
 func NewSampleCatalog() *SampleCatalog {
 	return &SampleCatalog{
 		stores: []domain.Store{

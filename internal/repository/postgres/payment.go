@@ -1,4 +1,4 @@
-package repository
+package postgres
 
 import (
 	"context"
@@ -6,20 +6,25 @@ import (
 	"fmt"
 
 	"gogrocery/internal/domain"
+	"gogrocery/internal/repository"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-type PaymentPostgres struct {
+// Payment stores payment data in PostgreSQL.
+type Payment struct {
 	pool *pgxpool.Pool
 }
 
-func NewPaymentPostgres(pool *pgxpool.Pool) *PaymentPostgres {
-	return &PaymentPostgres{pool: pool}
+var _ repository.PaymentRepository = (*Payment)(nil)
+
+// NewPayment creates a payment repository backed by pool.
+func NewPayment(pool *pgxpool.Pool) *Payment {
+	return &Payment{pool: pool}
 }
 
-func (r *PaymentPostgres) Create(payment domain.Payment) (domain.Payment, error) {
+func (r *Payment) Create(payment domain.Payment) (domain.Payment, error) {
 	ctx := context.Background()
 	tx, err := r.pool.Begin(ctx)
 	if err != nil {
@@ -49,7 +54,7 @@ func (r *PaymentPostgres) Create(payment domain.Payment) (domain.Payment, error)
 	return payment, nil
 }
 
-func (r *PaymentPostgres) Save(payment domain.Payment) error {
+func (r *Payment) Save(payment domain.Payment) error {
 	ctx := context.Background()
 	tx, err := r.pool.Begin(ctx)
 	if err != nil {
@@ -67,7 +72,7 @@ func (r *PaymentPostgres) Save(payment domain.Payment) error {
 		return fmt.Errorf("save payment %d: %w", payment.ID, err)
 	}
 	if tag.RowsAffected() == 0 {
-		return ErrPaymentNotFound
+		return repository.ErrPaymentNotFound
 	}
 
 	deleteTransactionsQuery := `
@@ -86,7 +91,7 @@ func (r *PaymentPostgres) Save(payment domain.Payment) error {
 	return nil
 }
 
-func (r *PaymentPostgres) PaymentByOrderID(orderID int64) (domain.Payment, error) {
+func (r *Payment) PaymentByOrderID(orderID int64) (domain.Payment, error) {
 	ctx := context.Background()
 
 	query := `
@@ -103,7 +108,7 @@ func (r *PaymentPostgres) PaymentByOrderID(orderID int64) (domain.Payment, error
 		&status,
 	)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return domain.Payment{}, ErrPaymentNotFound
+		return domain.Payment{}, repository.ErrPaymentNotFound
 	}
 	if err != nil {
 		return domain.Payment{}, fmt.Errorf("payment for order %d: %w", orderID, err)

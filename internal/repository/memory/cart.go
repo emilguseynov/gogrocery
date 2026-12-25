@@ -1,29 +1,34 @@
-package repository
+// Package memory provides process-local repositories for the API and tests.
+package memory
 
 import (
 	"slices"
 	"sync"
 
 	"gogrocery/internal/domain"
+	"gogrocery/internal/repository"
 )
 
-// CartMemory is the process-local cart store.
-type CartMemory struct {
+// Cart is the process-local cart store.
+type Cart struct {
 	mu     sync.Mutex
-	nextId int64
+	nextID int64
 	carts  map[int64]domain.Cart
 }
 
-func NewCartMemory() *CartMemory {
-	return &CartMemory{nextId: 1, carts: make(map[int64]domain.Cart)}
+var _ repository.CartRepository = (*Cart)(nil)
+
+// NewCart creates an empty cart repository.
+func NewCart() *Cart {
+	return &Cart{nextID: 1, carts: make(map[int64]domain.Cart)}
 }
 
-func (r *CartMemory) Create(cart domain.Cart) (domain.Cart, error) {
+func (r *Cart) Create(cart domain.Cart) (domain.Cart, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
-	cartID := r.nextId
-	r.nextId++
+	cartID := r.nextID
+	r.nextID++
 
 	cart.ID = cartID
 	r.carts[cartID] = cloneCart(cart)
@@ -31,13 +36,13 @@ func (r *CartMemory) Create(cart domain.Cart) (domain.Cart, error) {
 	return cart, nil
 }
 
-func (r *CartMemory) AddItem(cartID, productID, quantity int64) error {
+func (r *Cart) AddItem(cartID, productID, quantity int64) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
 	cart, ok := r.carts[cartID]
 	if !ok {
-		return ErrCartNotFound
+		return repository.ErrCartNotFound
 	}
 	if i := itemIndex(cart.Items, productID); i >= 0 {
 		cart.Items[i].Quantity += quantity
@@ -48,34 +53,34 @@ func (r *CartMemory) AddItem(cartID, productID, quantity int64) error {
 	return nil
 }
 
-func (r *CartMemory) SetQuantity(cartID, productID, quantity int64) error {
+func (r *Cart) SetQuantity(cartID, productID, quantity int64) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
 	items := r.carts[cartID].Items
 	i := itemIndex(items, productID)
 	if i < 0 {
-		return ErrCartItemNotFound
+		return repository.ErrCartItemNotFound
 	}
 	items[i].Quantity = quantity
 	return nil
 }
 
-func (r *CartMemory) RemoveItem(cartID, productID int64) error {
+func (r *Cart) RemoveItem(cartID, productID int64) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
 	cart := r.carts[cartID]
 	i := itemIndex(cart.Items, productID)
 	if i < 0 {
-		return ErrCartItemNotFound
+		return repository.ErrCartItemNotFound
 	}
 	cart.Items = slices.Delete(cart.Items, i, i+1)
 	r.carts[cartID] = cart
 	return nil
 }
 
-func (r *CartMemory) ClearCart(cartID int64) error {
+func (r *Cart) ClearCart(cartID int64) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
@@ -86,18 +91,18 @@ func (r *CartMemory) ClearCart(cartID int64) error {
 	return nil
 }
 
-func (r *CartMemory) CartByID(id int64) (domain.Cart, error) {
+func (r *Cart) CartByID(id int64) (domain.Cart, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
 	cart, ok := r.carts[id]
 	if !ok {
-		return domain.Cart{}, ErrCartNotFound
+		return domain.Cart{}, repository.ErrCartNotFound
 	}
 	return cloneCart(cart), nil
 }
 
-func (r *CartMemory) ActiveCartByCustomerAndStore(customerID, storeID int64) (domain.Cart, error) {
+func (r *Cart) ActiveCartByCustomerAndStore(customerID, storeID int64) (domain.Cart, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
@@ -107,7 +112,7 @@ func (r *CartMemory) ActiveCartByCustomerAndStore(customerID, storeID int64) (do
 		}
 	}
 
-	return domain.Cart{}, ErrCartNotFound
+	return domain.Cart{}, repository.ErrCartNotFound
 }
 
 func itemIndex(items []domain.CartItem, productID int64) int {

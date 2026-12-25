@@ -10,10 +10,9 @@ import (
 	"strings"
 	"testing"
 
+	"gogrocery/internal/app"
 	"gogrocery/internal/domain"
-	"gogrocery/internal/handler"
-	"gogrocery/internal/repository"
-	"gogrocery/internal/service"
+	"gogrocery/internal/repository/memory"
 )
 
 const readmePath = "../../README.md"
@@ -25,27 +24,6 @@ func readReadme(t *testing.T) string {
 		t.Fatalf("read root README.md: %v", err)
 	}
 	return string(data)
-}
-
-// newRoutes registers the same handlers as main.
-func newRoutes() *http.ServeMux {
-	catalog := service.NewCatalog(repository.NewSampleCatalog())
-	orderRepo := repository.NewOrderMemory()
-	cartService := service.NewCart(repository.NewCartMemory(), orderRepo, &catalog)
-	paymentService := service.NewPayment(repository.NewPaymentMemory(), orderRepo)
-	deliveryService := service.NewDelivery(orderRepo)
-
-	mux := http.NewServeMux()
-	mux.HandleFunc("GET /healthz", func(http.ResponseWriter, *http.Request) {})
-	catalogHandler := handler.NewCatalog(&catalog)
-	catalogHandler.Register(mux)
-	cartHandler := handler.NewCart(&cartService)
-	cartHandler.Register(mux)
-	paymentHandler := handler.NewPayment(&paymentService)
-	paymentHandler.Register(mux)
-	deliveryHandler := handler.NewDelivery(&deliveryService)
-	deliveryHandler.Register(mux)
-	return mux
 }
 
 type curlExample struct {
@@ -129,7 +107,7 @@ func TestReadmeSampleDataAndIdentities(t *testing.T) {
 		}
 	}
 
-	catalog := repository.NewSampleCatalog()
+	catalog := memory.NewSampleCatalog()
 	stores, err := catalog.Stores(context.Background())
 	if err != nil {
 		t.Fatal(err)
@@ -208,7 +186,7 @@ func TestReadmeCurlExamplesMatchRoutes(t *testing.T) {
 		"POST /orders/{id}/delivery":    "X-Dev-Operator-Id",
 	}
 
-	mux := newRoutes()
+	mux := app.NewRouter()
 	seen := map[string]bool{}
 	for _, example := range examples {
 		req := httptest.NewRequest(example.method, example.path, nil)

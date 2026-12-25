@@ -8,6 +8,7 @@ import (
 
 	"gogrocery/internal/domain"
 	"gogrocery/internal/repository"
+	"gogrocery/internal/repository/memory"
 )
 
 // Pay selects success or failure for the fulfilled order total.
@@ -257,12 +258,12 @@ func TestRefundNotPositive(t *testing.T) {
 	)
 }
 
-func newPayFixture(t *testing.T) (*Cart, *Payment, *repository.OrderMemory) {
+func newPayFixture(t *testing.T) (*Cart, *Payment, *memory.Order) {
 	t.Helper()
-	catalog := NewCatalog(repository.NewSampleCatalog())
-	orders := repository.NewOrderMemory()
-	cart := NewCart(repository.NewCartMemory(), orders, &catalog)
-	payments := NewPayment(repository.NewPaymentMemory(), orders)
+	catalog := NewCatalog(memory.NewSampleCatalog())
+	orders := memory.NewOrder()
+	cart := NewCart(memory.NewCart(), orders, &catalog)
+	payments := NewPayment(memory.NewPayment(), orders)
 	return &cart, &payments, orders
 }
 

@@ -12,7 +12,7 @@ Create `go.mod` and `cmd/api/main.go`. Make the program start an HTTP server on 
 
 ### 2. Add a health endpoint
 
-Add `GET /healthz` in `internal/handler/http`. Put later endpoints in that package too. `cmd/api` starts the server and registers the handlers. The health endpoint should return a small success response when the server is running. Set a shutdown handler so Ctrl+C stops the server cleanly.
+Add `GET /healthz` in `internal/handler/http`. Put later endpoints in that package too. `cmd/api` calls `internal/app` to register the handlers and run the server. The health endpoint should return a small success response when the server is running. Set a shutdown handler so Ctrl+C stops the server cleanly.
 
 **Check:** `curl http://localhost:8080/healthz` returns success.
 

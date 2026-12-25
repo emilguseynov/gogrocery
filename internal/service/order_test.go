@@ -9,12 +9,13 @@ import (
 
 	"gogrocery/internal/domain"
 	"gogrocery/internal/repository"
+	"gogrocery/internal/repository/memory"
 )
 
 func TestStartProcessing(t *testing.T) {
-	catalog := NewCatalog(repository.NewSampleCatalog())
-	orders := repository.NewOrderMemory()
-	svc := NewCart(repository.NewCartMemory(), orders, &catalog)
+	catalog := NewCatalog(memory.NewSampleCatalog())
+	orders := memory.NewOrder()
+	svc := NewCart(memory.NewCart(), orders, &catalog)
 
 	employee := domain.SampleDevEmployee()
 	if employee.StoreID != 1 {
@@ -116,9 +117,9 @@ func placeOrder(t *testing.T, svc *Cart, storeID int64) domain.Order {
 }
 
 func TestFulfillFromStock(t *testing.T) {
-	catalog := NewCatalog(repository.NewSampleCatalog())
-	orders := repository.NewOrderMemory()
-	svc := NewCart(repository.NewCartMemory(), orders, &catalog)
+	catalog := NewCatalog(memory.NewSampleCatalog())
+	orders := memory.NewOrder()
+	svc := NewCart(memory.NewCart(), orders, &catalog)
 	employee := domain.SampleDevEmployee()
 
 	// Downtown Market is the sample employee's store.
@@ -235,9 +236,9 @@ func TestFulfillFromStock(t *testing.T) {
 }
 
 func TestFulfillRejectedLeavesStock(t *testing.T) {
-	catalog := NewCatalog(repository.NewSampleCatalog())
-	orders := repository.NewOrderMemory()
-	svc := NewCart(repository.NewCartMemory(), orders, &catalog)
+	catalog := NewCatalog(memory.NewSampleCatalog())
+	orders := memory.NewOrder()
+	svc := NewCart(memory.NewCart(), orders, &catalog)
 	employee := domain.SampleDevEmployee()
 	other := domain.DevEmployee{ID: employee.ID + 1, Name: "riverside", StoreID: 2}
 
@@ -304,9 +305,9 @@ func TestFulfillConcurrentStock(t *testing.T) {
 	const rounds = 32
 
 	for round := 0; round < rounds; round++ {
-		catalog := NewCatalog(repository.NewSampleCatalog())
-		orders := repository.NewOrderMemory()
-		svc := NewCart(repository.NewCartMemory(), orders, &catalog)
+		catalog := NewCatalog(memory.NewSampleCatalog())
+		orders := memory.NewOrder()
+		svc := NewCart(memory.NewCart(), orders, &catalog)
 		milk := mustOffer(t, &catalog, storeID, milkID)
 		if milk.Quantity <= 0 {
 			t.Fatalf("milk offer: %+v", milk)
@@ -384,9 +385,9 @@ func TestFulfillRepeatUnderRace(t *testing.T) {
 	const rounds = 32
 
 	for round := 0; round < rounds; round++ {
-		catalog := NewCatalog(repository.NewSampleCatalog())
-		orders := repository.NewOrderMemory()
-		svc := NewCart(repository.NewCartMemory(), orders, &catalog)
+		catalog := NewCatalog(memory.NewSampleCatalog())
+		orders := memory.NewOrder()
+		svc := NewCart(memory.NewCart(), orders, &catalog)
 		milk := mustOffer(t, &catalog, storeID, milkID)
 		if milk.Quantity <= requested {
 			t.Fatalf("milk offer: %+v", milk)
@@ -428,9 +429,9 @@ func TestFulfillRepeatUnderRace(t *testing.T) {
 }
 
 func TestFulfillNothingLeavesOrder(t *testing.T) {
-	catalog := NewCatalog(repository.NewSampleCatalog())
-	orders := repository.NewOrderMemory()
-	svc := NewCart(repository.NewCartMemory(), orders, &catalog)
+	catalog := NewCatalog(memory.NewSampleCatalog())
+	orders := memory.NewOrder()
+	svc := NewCart(memory.NewCart(), orders, &catalog)
 	employee := domain.SampleDevEmployee()
 
 	const storeID int64 = 1

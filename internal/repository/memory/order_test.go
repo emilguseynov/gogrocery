@@ -1,14 +1,15 @@
-package repository
+package memory
 
 import (
 	"errors"
 	"testing"
 
 	"gogrocery/internal/domain"
+	"gogrocery/internal/repository"
 )
 
 func TestOrderMemoryRejectsStaleSave(t *testing.T) {
-	orders := NewOrderMemory()
+	orders := NewOrder()
 	order, err := orders.Create(domain.Order{
 		Status: domain.OrderPlaced,
 		Items:  []domain.OrderItem{{ProductID: 1, Quantity: 2}},
@@ -30,8 +31,8 @@ func TestOrderMemoryRejectsStaleSave(t *testing.T) {
 		t.Fatal(err)
 	}
 	stale.Items[0].FulfilledQuantity = 1
-	if err := orders.Save(stale, domain.OrderPlaced); !errors.Is(err, ErrOrderConflict) {
-		t.Fatalf("stale save: got %v, want ErrOrderConflict", err)
+	if err := orders.Save(stale, domain.OrderPlaced); !errors.Is(err, repository.ErrOrderConflict) {
+		t.Fatalf("stale save: got %v, want repository.ErrOrderConflict", err)
 	}
 	got, err := orders.OrderByID(order.ID)
 	if err != nil {
@@ -44,7 +45,7 @@ func TestOrderMemoryRejectsStaleSave(t *testing.T) {
 }
 
 func TestOrderMemorySave(t *testing.T) {
-	var orders OrderRepository = NewOrderMemory()
+	var orders repository.OrderRepository = NewOrder()
 
 	first, err := orders.Create(domain.Order{
 		CustomerID: domain.DevCustomerID,
@@ -116,10 +117,10 @@ func TestOrderMemorySave(t *testing.T) {
 
 	missing := first
 	missing.ID = 50
-	if err := orders.Save(missing, domain.OrderPlaced); !errors.Is(err, ErrOrderNotFound) {
+	if err := orders.Save(missing, domain.OrderPlaced); !errors.Is(err, repository.ErrOrderNotFound) {
 		t.Fatalf("missing order: got %v", err)
 	}
-	if _, err := orders.OrderByID(50); !errors.Is(err, ErrOrderNotFound) {
+	if _, err := orders.OrderByID(50); !errors.Is(err, repository.ErrOrderNotFound) {
 		t.Fatalf("save inserted an order: %v", err)
 	}
 }
