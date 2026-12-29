@@ -1,7 +1,8 @@
-package handler
+package httphandler
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -13,6 +14,7 @@ import (
 
 	"gogrocery/internal/domain"
 	"gogrocery/internal/repository"
+	"gogrocery/internal/repository/memory"
 	"gogrocery/internal/service"
 )
 
@@ -24,6 +26,7 @@ const (
 	codeNotFound              = "not_found"
 	codeCartEmpty             = "cart_empty"
 	codeInvalidStatusChange   = "invalid_status_change"
+	codeNothingToFulfill      = "nothing_to_fulfill"
 	codeRefundExceedsCaptured = "refund_exceeds_captured"
 	codeInternal              = "internal"
 )
@@ -42,7 +45,7 @@ type errorCase struct {
 }
 
 func TestHTTPErrorsAreJSON(t *testing.T) {
-	mux := newAPIMux(repository.NewOrderMemory())
+	mux := newAPIMux(memory.NewOrder())
 	customerID := strconv.FormatInt(domain.DevCustomerID, 10)
 	employeeID := strconv.FormatInt(domain.DevEmployeeID, 10)
 	operatorID := strconv.FormatInt(domain.DevOperatorID, 10)
@@ -57,6 +60,16 @@ func TestHTTPErrorsAreJSON(t *testing.T) {
 	paid := fulfillHTTP(t, mux, employeeID)
 	postPayment(t, mux, paid.ID, `{"succeed":true}`, http.StatusCreated, "")
 	paidPath := "/orders/" + itoa(paid.ID)
+
+	eggsOpened := doJSON(t, mux, http.MethodPost, "/carts", `{"storeId":1}`, http.StatusOK)
+	var eggsCart cartResponse
+	decodeBody(t, eggsOpened, &eggsCart)
+	doJSON(t, mux, http.MethodPost, "/carts/"+itoa(eggsCart.ID)+"/items", `{"productId":3,"quantity":2}`, http.StatusOK)
+	eggsChecked := doJSON(t, mux, http.MethodPost, "/carts/"+itoa(eggsCart.ID)+"/checkout", "", http.StatusCreated)
+	var eggsOrder orderResponse
+	decodeBody(t, eggsChecked, &eggsOrder)
+	postProcessing(t, mux, "/orders/"+itoa(eggsOrder.ID)+"/processing", employeeID, http.StatusOK, "")
+	eggsPath := "/orders/" + itoa(eggsOrder.ID) + "/fulfillment"
 
 	cases := []errorCase{
 		// Catalog
@@ -87,6 +100,7 @@ func TestHTTPErrorsAreJSON(t *testing.T) {
 		{"processing missing order", http.MethodPost, "/orders/99/processing", devEmployeeHeader, employeeID, "", http.StatusNotFound, codeNotFound},
 		{"processing paid order", http.MethodPost, paidPath + "/processing", devEmployeeHeader, employeeID, "", http.StatusConflict, codeInvalidStatusChange},
 		{"fulfill missing order", http.MethodPost, "/orders/99/fulfillment", devEmployeeHeader, employeeID, "", http.StatusNotFound, codeNotFound},
+		{"fulfill nothing in stock", http.MethodPost, eggsPath, devEmployeeHeader, employeeID, "", http.StatusConflict, codeNothingToFulfill},
 
 		// Payment
 		{"pay without customer", http.MethodPost, paidPath + "/payment", "", "", `{"succeed":true}`, http.StatusBadRequest, codeInvalidRequest},
@@ -187,9 +201,9 @@ func sendWithHeader(mux *http.ServeMux, method, path, header, value, body string
 }
 
 func newAPIMux(orders repository.OrderRepository) *http.ServeMux {
-	catalog := service.NewCatalog(repository.NewSampleCatalog())
-	cartService := service.NewCart(repository.NewCartMemory(), orders, &catalog)
-	payService := service.NewPayment(repository.NewPaymentMemory(), orders)
+	catalog := service.NewCatalog(memory.NewSampleCatalog())
+	cartService := service.NewCart(memory.NewCart(), orders, &catalog)
+	payService := service.NewPayment(memory.NewPayment(), orders)
 	deliveryService := service.NewDelivery(orders)
 	catalogHandler := NewCatalog(&catalog)
 	mux := http.NewServeMux()
@@ -205,6 +219,64 @@ type failingOrders struct {
 	err error
 }
 
-func (f failingOrders) Create(domain.Order) (domain.Order, error) { return domain.Order{}, f.err }
-func (f failingOrders) Save(domain.Order) error                   { return f.err }
-func (f failingOrders) OrderByID(int64) (domain.Order, error)     { return domain.Order{}, f.err }
+func (f failingOrders) Create(context.Context, domain.Order) (domain.Order, error) {
+	return domain.Order{}, f.err
+}
+func (f failingOrders) Save(context.Context, domain.Order, domain.OrderStatus) error { return f.err }
+func (f failingOrders) OrderByID(context.Context, int64) (domain.Order, error) {
+	return domain.Order{}, f.err
+}
+
+func TestCatalogRepositoryErrorIsInternal(t *testing.T) {
+	const cause = "pgx: dial tcp 10.0.0.5:5432: connection refused"
+	catalog := service.NewCatalog(failingCatalog{err: errors.New(cause)})
+	cartService := service.NewCart(memory.NewCart(), memory.NewOrder(), &catalog)
+	mux := http.NewServeMux()
+	catalogHandler := NewCatalog(&catalog)
+	cartHandler := NewCart(&cartService)
+	catalogHandler.Register(mux)
+	cartHandler.Register(mux)
+
+	customerID := strconv.FormatInt(domain.DevCustomerID, 10)
+	cases := []errorCase{
+		{"list stores", http.MethodGet, "/stores", "", "", "", http.StatusInternalServerError, codeInternal},
+		{"get store", http.MethodGet, "/stores/1", "", "", "", http.StatusInternalServerError, codeInternal},
+		{"list products", http.MethodGet, "/stores/1/products", "", "", "", http.StatusInternalServerError, codeInternal},
+		{"open cart", http.MethodPost, "/carts", devCustomerHeader, customerID, `{"storeId":1}`, http.StatusInternalServerError, codeInternal},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			rec := sendWithHeader(mux, tc.method, tc.path, tc.header, tc.value, tc.body)
+			body := assertErrorBody(t, rec, tc.status, tc.code)
+			for _, leak := range []string{"pgx", "10.0.0.5", "connection refused"} {
+				if strings.Contains(rec.Body.String(), leak) || strings.Contains(body.Message, leak) {
+					t.Fatalf("%s %s leaks %q: %q", tc.method, tc.path, leak, rec.Body.String())
+				}
+			}
+		})
+	}
+}
+
+// failingCatalog fails every catalog call with an error that must not reach the client.
+type failingCatalog struct {
+	err error
+}
+
+func (f failingCatalog) Stores(context.Context) ([]domain.Store, error) {
+	return nil, f.err
+}
+func (f failingCatalog) Store(context.Context, int64) (domain.Store, bool, error) {
+	return domain.Store{}, false, f.err
+}
+func (f failingCatalog) Product(context.Context, int64) (domain.Product, bool, error) {
+	return domain.Product{}, false, f.err
+}
+func (f failingCatalog) Category(context.Context, int64) (domain.Category, bool, error) {
+	return domain.Category{}, false, f.err
+}
+func (f failingCatalog) OffersByStore(context.Context, int64) ([]domain.StoreOffer, error) {
+	return nil, f.err
+}
+func (f failingCatalog) SetOfferQuantity(context.Context, int64, int64, int64) (bool, error) {
+	return false, f.err
+}

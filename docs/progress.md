@@ -2,9 +2,7 @@
 
 Track implementation against the [implementation guide](grocerygo-implementation-guide.md) and the [Stage 1 guide](grocerygo-stage-1-implementation-guide.md).
 
-**Now:** Stage 2, step 9. Schema and migrations are next. Order items store fulfilled quantity; the shortfall is requested minus fulfilled.
-
-Data is in memory and resets when the process restarts. Do not add PostgreSQL, Gin, Redis, Kafka, Docker, real login, or real payment and delivery until their stages. Gin is required after PostgreSQL.
+**Now:** Stage 3, step 13. Move the HTTP routes and handlers to Gin while preserving paths, JSON and status codes.
 
 ## Stage 1: In-memory API
 
@@ -44,16 +42,20 @@ Data is in memory and resets when the process restarts. Do not add PostgreSQL, G
 
 ## Stage 2: PostgreSQL
 
-- [ ] **9. Schema and migrations.** Goose migrations for users, addresses, stores, memberships, categories, products, store products, carts, cart items, inventory, inventory movements, orders, order items, order status history, payments, and payment transactions. Addresses and delivery records are deferred; Stage 1 has neither.
-- [ ] **10. PostgreSQL repositories.** `pgx` behind the existing interfaces. Rows map to domain values. SQL errors stay out of handlers and business rules.
-- [ ] **11. Transactional fulfillment.** Lock inventory rows, recheck stock, deduct only fulfilled quantities, write movements, recalculate the total, and commit together. A retry does not deduct stock twice.
-- [ ] **12. Persist carts and orders.** Carts, orders, payments, delivery, and history survive a restart. Tests cover migrations, constraints, transactions, and concurrent inventory changes.
+- [x] **9. Schema and migrations.** Goose migrations for users, addresses, stores, memberships, categories, products, store products, carts, cart items, inventory, inventory movements, orders, order items, order status history, payments, and payment transactions. Addresses and delivery records are deferred; Stage 1 has neither. Seed is `seeds/stage1.sql`.
+- [x] **10. PostgreSQL repositories.** `pgx` behind the existing interfaces. Rows map to domain values. SQL errors stay out of handlers and business rules.
+  - [x] Handlers pass the request context through the services to catalog, cart, order and payment repositories. Unexpected failures return HTTP 500 without internal details.
+  - [x] Shared behavior tests exercise both storage implementations. PostgreSQL tests verify constraints and error mapping in isolated schemas.
+- [x] **11. Transactional fulfillment.** Lock inventory rows, recheck stock, deduct only fulfilled quantities, write movements, recalculate the total, and commit together. A retry does not deduct stock twice.
+- [x] **12. Persist carts and orders.** Carts, orders, payments, delivery, and history survive a restart. Tests cover migrations, constraints, transactions, and concurrent inventory changes.
+
+PostgreSQL is the default. See the [local setup](../README.md#run) for Compose, migrations and seeds. Use `GROCERY_STORAGE=memory` for a disposable database-free run.
 
 ### Stage 2 is done when
 
-- [ ] A restart does not lose business data.
-- [ ] The HTTP contract is unchanged.
-- [ ] Inventory and order updates stay consistent under concurrent requests.
+- [x] The README flow preserved carts, orders, stock, payments, refunds and delivery history after an API restart and a PostgreSQL container recreation with the same volume.
+- [x] The HTTP contract is unchanged.
+- [x] Inventory and order updates stay consistent under concurrent requests.
 
 ## Stage 3: Gin
 

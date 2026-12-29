@@ -1,6 +1,7 @@
 package service
 
 import (
+	"context"
 	"errors"
 	"strconv"
 	"sync"
@@ -24,17 +25,17 @@ func NewDelivery(orders repository.OrderRepository) Delivery {
 }
 
 // Get returns the order, including its delivery status and history.
-func (d *Delivery) Get(orderID int64) (domain.Order, error) {
+func (d *Delivery) Get(ctx context.Context, orderID int64) (domain.Order, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 
-	return d.orders.OrderByID(orderID)
+	return d.orders.OrderByID(ctx, orderID)
 }
 
 // Update moves the order to OUT_FOR_DELIVERY or DELIVERED.
 // The operator id is stored as the actor. Any other target is rejected
 // and the order is left unchanged.
-func (d *Delivery) Update(operator domain.DevOperator, orderID int64, status domain.OrderStatus) (domain.Order, error) {
+func (d *Delivery) Update(ctx context.Context, operator domain.DevOperator, orderID int64, status domain.OrderStatus) (domain.Order, error) {
 	if !isDeliveryStatus(status) {
 		return domain.Order{}, ErrNotDeliveryStatus
 	}
@@ -42,15 +43,16 @@ func (d *Delivery) Update(operator domain.DevOperator, orderID int64, status dom
 	d.mu.Lock()
 	defer d.mu.Unlock()
 
-	order, err := d.orders.OrderByID(orderID)
+	order, err := d.orders.OrderByID(ctx, orderID)
 	if err != nil {
 		return domain.Order{}, err
 	}
+	expectedStatus := order.Status
 	actor := strconv.FormatInt(operator.ID, 10)
 	if err := order.ChangeStatus(status, actor); err != nil {
 		return domain.Order{}, err
 	}
-	if err := d.orders.Save(order); err != nil {
+	if err := d.orders.Save(ctx, order, expectedStatus); err != nil {
 		return domain.Order{}, err
 	}
 	return order, nil

@@ -1,10 +1,9 @@
-package handler
+package httphandler
 
 import (
 	"encoding/json"
 	"errors"
 	"net/http"
-	"strconv"
 
 	"gogrocery/internal/domain"
 	"gogrocery/internal/repository"
@@ -60,31 +59,6 @@ type cartResponse struct {
 	TotalCents int64              `json:"totalCents"`
 }
 
-type orderItemResponse struct {
-	ProductID         int64       `json:"productId"`
-	Name              string      `json:"name"`
-	Unit              domain.Unit `json:"unit"`
-	Quantity          int64       `json:"quantity"`
-	FulfilledQuantity int64       `json:"fulfilledQuantity"`
-	PriceCents        int64       `json:"priceCents"`
-}
-
-type orderStatusChangeResponse struct {
-	From  domain.OrderStatus `json:"from"`
-	To    domain.OrderStatus `json:"to"`
-	Actor string             `json:"actor"`
-}
-
-type orderResponse struct {
-	ID            int64                       `json:"id"`
-	CustomerID    int64                       `json:"customerId"`
-	StoreID       int64                       `json:"storeId"`
-	Status        domain.OrderStatus          `json:"status"`
-	Items         []orderItemResponse         `json:"items"`
-	TotalCents    int64                       `json:"totalCents"`
-	StatusChanges []orderStatusChangeResponse `json:"statusChanges"`
-}
-
 func newCartResponse(view service.CartView) cartResponse {
 	items := make([]cartLineResponse, 0, len(view.Items))
 	for _, item := range view.Items {
@@ -106,37 +80,6 @@ func newCartResponse(view service.CartView) cartResponse {
 	}
 }
 
-func newOrderResponse(order domain.Order) orderResponse {
-	items := make([]orderItemResponse, 0, len(order.Items))
-	for _, item := range order.Items {
-		items = append(items, orderItemResponse{
-			ProductID:         item.ProductID,
-			Name:              item.Name,
-			Unit:              item.Unit,
-			Quantity:          item.Quantity,
-			FulfilledQuantity: item.FulfilledQuantity,
-			PriceCents:        item.PriceCents,
-		})
-	}
-	changes := make([]orderStatusChangeResponse, 0, len(order.StatusChanges))
-	for _, change := range order.StatusChanges {
-		changes = append(changes, orderStatusChangeResponse{
-			From:  change.From,
-			To:    change.To,
-			Actor: change.Actor,
-		})
-	}
-	return orderResponse{
-		ID:            order.ID,
-		CustomerID:    order.CustomerID,
-		StoreID:       order.StoreID,
-		Status:        order.Status,
-		Items:         items,
-		TotalCents:    order.TotalCents,
-		StatusChanges: changes,
-	}
-}
-
 // POST /carts
 func (h *Cart) Open(w http.ResponseWriter, r *http.Request) {
 	customerID, ok := requireDevCustomer(w, r)
@@ -154,12 +97,12 @@ func (h *Cart) Open(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	cart, err := h.service.Open(customerID, req.StoreID)
+	cart, err := h.service.Open(r.Context(), customerID, req.StoreID)
 	if err != nil {
 		writeCartError(w, err)
 		return
 	}
-	h.writeCartView(w, customerID, cart.ID)
+	h.writeCartView(w, r, customerID, cart.ID)
 }
 
 // GET /carts/{id}
@@ -172,7 +115,7 @@ func (h *Cart) Get(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	h.writeCartView(w, customerID, cartID)
+	h.writeCartView(w, r, customerID, cartID)
 }
 
 // POST /carts/{id}/items
@@ -192,11 +135,11 @@ func (h *Cart) AddItem(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if _, err := h.service.AddItem(customerID, cartID, req.ProductID, req.Quantity); err != nil {
+	if _, err := h.service.AddItem(r.Context(), customerID, cartID, req.ProductID, req.Quantity); err != nil {
 		writeCartError(w, err)
 		return
 	}
-	h.writeCartView(w, customerID, cartID)
+	h.writeCartView(w, r, customerID, cartID)
 }
 
 // PUT /carts/{id}/items/{productId}
@@ -220,11 +163,11 @@ func (h *Cart) SetQuantity(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if _, err := h.service.SetQuantity(customerID, cartID, productID, req.Quantity); err != nil {
+	if _, err := h.service.SetQuantity(r.Context(), customerID, cartID, productID, req.Quantity); err != nil {
 		writeCartError(w, err)
 		return
 	}
-	h.writeCartView(w, customerID, cartID)
+	h.writeCartView(w, r, customerID, cartID)
 }
 
 // DELETE /carts/{id}/items/{productId}
@@ -242,11 +185,11 @@ func (h *Cart) RemoveItem(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if _, err := h.service.RemoveItem(customerID, cartID, productID); err != nil {
+	if _, err := h.service.RemoveItem(r.Context(), customerID, cartID, productID); err != nil {
 		writeCartError(w, err)
 		return
 	}
-	h.writeCartView(w, customerID, cartID)
+	h.writeCartView(w, r, customerID, cartID)
 }
 
 // POST /carts/{id}/checkout
@@ -260,7 +203,7 @@ func (h *Cart) Checkout(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	order, err := h.service.Checkout(customerID, cartID)
+	order, err := h.service.Checkout(r.Context(), customerID, cartID)
 	if err != nil {
 		writeCartError(w, err)
 		return
@@ -268,84 +211,13 @@ func (h *Cart) Checkout(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusCreated, newOrderResponse(order))
 }
 
-// POST /orders/{id}/processing
-func (h *Cart) StartProcessing(w http.ResponseWriter, r *http.Request) {
-	employee, ok := requireDevEmployee(w, r)
-	if !ok {
-		return
-	}
-	orderID, ok := pathID(w, r, "id")
-	if !ok {
-		return
-	}
-
-	order, err := h.service.StartProcessing(employee, orderID)
-	if err != nil {
-		writeOrderError(w, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, newOrderResponse(order))
-}
-
-// POST /orders/{id}/fulfillment
-func (h *Cart) Fulfill(w http.ResponseWriter, r *http.Request) {
-	employee, ok := requireDevEmployee(w, r)
-	if !ok {
-		return
-	}
-	orderID, ok := pathID(w, r, "id")
-	if !ok {
-		return
-	}
-
-	order, err := h.service.Fulfill(employee, orderID)
-	if err != nil {
-		writeOrderError(w, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, newOrderResponse(order))
-}
-
-func (h *Cart) writeCartView(w http.ResponseWriter, customerID, cartID int64) {
-	view, err := h.service.View(customerID, cartID)
+func (h *Cart) writeCartView(w http.ResponseWriter, r *http.Request, customerID, cartID int64) {
+	view, err := h.service.View(r.Context(), customerID, cartID)
 	if err != nil {
 		writeCartError(w, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, newCartResponse(view))
-}
-
-// devEmployeeHeader supplies the stage-1 store employee id.
-// It is a development-only mechanism and is not authentication.
-const devEmployeeHeader = "X-Dev-Employee-Id"
-
-func requireDevEmployee(w http.ResponseWriter, r *http.Request) (domain.DevEmployee, bool) {
-	raw := r.Header.Get(devEmployeeHeader)
-	id, err := strconv.ParseInt(raw, 10, 64)
-	employee := domain.SampleDevEmployee()
-	if err != nil || id != employee.ID {
-		writeError(w, http.StatusBadRequest, errorCodeInvalidRequest, "development employee required")
-		return domain.DevEmployee{}, false
-	}
-	return employee, true
-}
-
-func requireDevCustomer(w http.ResponseWriter, r *http.Request) (int64, bool) {
-	customerID, err := devCustomerID(r)
-	if err != nil {
-		writeError(w, http.StatusBadRequest, errorCodeInvalidRequest, "development customer required")
-		return 0, false
-	}
-	return customerID, true
-}
-
-func pathID(w http.ResponseWriter, r *http.Request, name string) (int64, bool) {
-	id, err := strconv.ParseInt(r.PathValue(name), 10, 64)
-	if err != nil || id <= 0 {
-		writeError(w, http.StatusBadRequest, errorCodeInvalidRequest, "invalid id")
-		return 0, false
-	}
-	return id, true
 }
 
 func writeCartError(w http.ResponseWriter, err error) {
@@ -365,17 +237,6 @@ func writeCartError(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusBadRequest, errorCodeInvalidRequest, "product is not sold by this store")
 	case errors.Is(err, service.ErrEmptyCart):
 		writeError(w, http.StatusConflict, errorCodeCartEmpty, "cart is empty")
-	default:
-		writeError(w, http.StatusInternalServerError, errorCodeInternal, errorMessageInternal)
-	}
-}
-
-func writeOrderError(w http.ResponseWriter, err error) {
-	switch {
-	case errors.Is(err, repository.ErrOrderNotFound), errors.Is(err, service.ErrOrderNotAtStore):
-		writeError(w, http.StatusNotFound, errorCodeNotFound, "No order with this id")
-	case errors.Is(err, domain.ErrStatusChangeNotAllowed):
-		writeError(w, http.StatusConflict, errorCodeInvalidStatusChange, "order is not placed")
 	default:
 		writeError(w, http.StatusInternalServerError, errorCodeInternal, errorMessageInternal)
 	}

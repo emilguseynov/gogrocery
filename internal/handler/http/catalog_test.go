@@ -1,10 +1,10 @@
-package handler
+package httphandler
 
 import (
 	"net/http"
 	"testing"
 
-	"gogrocery/internal/repository"
+	"gogrocery/internal/repository/memory"
 	"gogrocery/internal/service"
 )
 
@@ -35,7 +35,7 @@ func TestListStoreProducts(t *testing.T) {
 }
 
 func newCatalogMux() *http.ServeMux {
-	catalog := service.NewCatalog(repository.NewSampleCatalog())
+	catalog := service.NewCatalog(memory.NewSampleCatalog())
 	h := NewCatalog(&catalog)
 	mux := http.NewServeMux()
 	h.Register(mux)

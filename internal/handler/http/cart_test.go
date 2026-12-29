@@ -1,4 +1,4 @@
-package handler
+package httphandler
 
 import (
 	"bytes"
@@ -9,7 +9,7 @@ import (
 	"testing"
 
 	"gogrocery/internal/domain"
-	"gogrocery/internal/repository"
+	"gogrocery/internal/repository/memory"
 	"gogrocery/internal/service"
 )
 
@@ -106,8 +106,8 @@ func TestCartHTTPErrors(t *testing.T) {
 }
 
 func newCartMux() *http.ServeMux {
-	catalog := service.NewCatalog(repository.NewSampleCatalog())
-	cartService := service.NewCart(repository.NewCartMemory(), repository.NewOrderMemory(), &catalog)
+	catalog := service.NewCatalog(memory.NewSampleCatalog())
+	cartService := service.NewCart(memory.NewCart(), memory.NewOrder(), &catalog)
 	h := NewCart(&cartService)
 	mux := http.NewServeMux()
 	h.Register(mux)

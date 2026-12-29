@@ -67,7 +67,7 @@ migrations/
 
 ## Step 3. Seed the Stage 1 sample data
 
-- Reproduce `NewSampleCatalog` in `internal/repository/catalog_memory.go` exactly: three stores, one of them inactive; two categories; three products; store-specific prices; and one product with zero stock.
+- Match `NewSampleCatalog` in `internal/repository/memory/catalog.go` exactly. It defines three stores including one inactive store, two categories, three products, store-specific prices, and one product with zero stock.
 - Add the development users and the employee's store membership.
 - Choose the seed mechanism, such as a separate seed directory, a SQL script, or a small Go command.
 - Make the seed safe to run twice, and make sure newly inserted rows get IDs that do not collide with the seeded ones.
@@ -85,13 +85,13 @@ migrations/
 
 ## Step 5. Prepare the repository interfaces
 
-None of the methods in `internal/repository/` take a `context.Context`. `CatalogRepository` reports a missing record with `bool` and returns plain slices, so it cannot report a database failure.
+The interfaces live in `internal/repository/` with implementations in `memory/` and `postgres/`. `CatalogRepository` already takes a `context.Context` and distinguishes missing records from database errors. The cart, order, and payment interfaces still need context support.
 
 - Do this as its own refactor, with no SQL yet.
 - Add a context and error returns wherever a database call could need them, and pass them through services and handlers from the request context.
 - Make sure an unexpected repository error reaches the client as a `500` without internal details.
 - Update the in-memory adapters and tests to match. `go test ./...` passes and no HTTP response changes.
-- `cmd/api/readme_test.go` builds its own copy of the wiring in `main.go`. Keep the two in step.
+- Keep the server and `cmd/api/readme_test.go` on the same route definitions in `internal/app/router.go`.
 
 ---
 
@@ -127,7 +127,7 @@ None of the methods in `internal/repository/` take a `context.Context`. `Catalog
 
 ## Step 9. Transactional fulfillment
 
-`Cart.Fulfill` in `internal/service/cart.go` holds a `sync.Mutex`, reads stock, and then writes new stock through `Catalog.Deduct`. That is safe in one process only. Rebuild it as one transaction:
+`Cart.Fulfill` in `internal/service/order.go` holds a `sync.Mutex`, reads stock, and then writes new stock through `Catalog.Deduct`. That is safe in one process only. Rebuild it as one transaction:
 
 1. Lock the order and check its status inside the transaction.
 2. Lock the inventory rows the order needs, in a consistent order.

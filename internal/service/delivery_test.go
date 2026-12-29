@@ -1,6 +1,7 @@
 package service
 
 import (
+	"context"
 	"errors"
 	"strconv"
 	"sync"
@@ -9,6 +10,7 @@ import (
 
 	"gogrocery/internal/domain"
 	"gogrocery/internal/repository"
+	"gogrocery/internal/repository/memory"
 )
 
 // The operator moves a fulfilled and paid order to OUT_FOR_DELIVERY, then to
@@ -37,7 +39,7 @@ func TestDeliveryAfterFulfillmentAndPayment(t *testing.T) {
 	assertDeliveryRejected(t, delivery, orders, awaiting.ID, domain.OrderOutForDelivery, domain.OrderAwaitingPayment, 4)
 
 	failed := confirmOrder(t, cart, employee, line)
-	if _, err := payments.Pay(domain.DevCustomerID, failed.ID, false); err != nil {
+	if _, err := payments.Pay(t.Context(), domain.DevCustomerID, failed.ID, false); err != nil {
 		t.Fatal(err)
 	}
 	assertDeliveryRejected(t, delivery, orders, failed.ID, domain.OrderOutForDelivery, domain.OrderPaymentFailed, 5)
@@ -49,13 +51,13 @@ func TestDeliveryAfterFulfillmentAndPayment(t *testing.T) {
 	paid := paidOrder(t, cart, payments, employee, line)
 	assertDeliveryRejected(t, delivery, orders, paid.ID, domain.OrderDelivered, domain.OrderReadyForDelivery, 5)
 	for _, target := range []domain.OrderStatus{"", "FLYING", domain.OrderReadyForDelivery, domain.OrderAwaitingPayment, domain.OrderCancelled, domain.OrderConfirmed} {
-		if _, err := delivery.Update(operator, paid.ID, target); !errors.Is(err, ErrNotDeliveryStatus) {
+		if _, err := delivery.Update(t.Context(), operator, paid.ID, target); !errors.Is(err, ErrNotDeliveryStatus) {
 			t.Fatalf("update to %q: got %v, want %v", target, err, ErrNotDeliveryStatus)
 		}
 		assertStored(t, orders, paid.ID, domain.OrderReadyForDelivery, 5)
 	}
 
-	out, err := delivery.Update(operator, paid.ID, domain.OrderOutForDelivery)
+	out, err := delivery.Update(t.Context(), operator, paid.ID, domain.OrderOutForDelivery)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -66,14 +68,14 @@ func TestDeliveryAfterFulfillmentAndPayment(t *testing.T) {
 	}
 	assertDeliveryRejected(t, delivery, orders, paid.ID, domain.OrderOutForDelivery, domain.OrderOutForDelivery, 6)
 
-	seen, err := delivery.Get(paid.ID)
+	seen, err := delivery.Get(t.Context(), paid.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
 	assertDeliveryChange(t, seen, domain.OrderReadyForDelivery, domain.OrderOutForDelivery, 6)
 	assertStored(t, orders, paid.ID, domain.OrderOutForDelivery, 6)
 
-	delivered, err := delivery.Update(operator, paid.ID, domain.OrderDelivered)
+	delivered, err := delivery.Update(t.Context(), operator, paid.ID, domain.OrderDelivered)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -82,21 +84,21 @@ func TestDeliveryAfterFulfillmentAndPayment(t *testing.T) {
 
 	assertDeliveryRejected(t, delivery, orders, paid.ID, domain.OrderDelivered, domain.OrderDelivered, 7)
 	assertDeliveryRejected(t, delivery, orders, paid.ID, domain.OrderOutForDelivery, domain.OrderDelivered, 7)
-	if _, err := delivery.Update(operator, paid.ID, domain.OrderReadyForDelivery); err == nil {
+	if _, err := delivery.Update(t.Context(), operator, paid.ID, domain.OrderReadyForDelivery); err == nil {
 		t.Fatal("delivered order moved back to READY_FOR_DELIVERY")
 	}
 	assertStored(t, orders, paid.ID, domain.OrderDelivered, 7)
 
-	seen, err = delivery.Get(paid.ID)
+	seen, err = delivery.Get(t.Context(), paid.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
 	assertDeliveryChange(t, seen, domain.OrderOutForDelivery, domain.OrderDelivered, 7)
 
-	if _, err := delivery.Update(operator, 999, domain.OrderOutForDelivery); !errors.Is(err, repository.ErrOrderNotFound) {
+	if _, err := delivery.Update(t.Context(), operator, 999, domain.OrderOutForDelivery); !errors.Is(err, repository.ErrOrderNotFound) {
 		t.Fatalf("update missing order: %v", err)
 	}
-	if _, err := delivery.Get(999); !errors.Is(err, repository.ErrOrderNotFound) {
+	if _, err := delivery.Get(t.Context(), 999); !errors.Is(err, repository.ErrOrderNotFound) {
 		t.Fatalf("get missing order: %v", err)
 	}
 }
@@ -108,7 +110,7 @@ func TestDeliveryConcurrentUpdate(t *testing.T) {
 
 	for round := 0; round < rounds; round++ {
 		cart, payments, _, orders := newDeliveryFixture(t)
-		reads := &readBarrier{OrderMemory: orders}
+		reads := &readBarrier{Order: orders}
 		delivery := NewDelivery(reads)
 		paid := paidOrder(t, cart, payments, employee, domain.CartItem{ProductID: 1, Quantity: 2})
 
@@ -128,7 +130,7 @@ func TestDeliveryConcurrentUpdate(t *testing.T) {
 				go func() {
 					defer wg.Done()
 					<-start
-					_, errs[i] = delivery.Update(operator, paid.ID, step.to)
+					_, errs[i] = delivery.Update(t.Context(), operator, paid.ID, step.to)
 				}()
 			}
 			close(start)
@@ -158,7 +160,7 @@ func TestDeliveryConcurrentUpdate(t *testing.T) {
 // status; a lock lets the first read return after the wait and the second
 // read see its save.
 type readBarrier struct {
-	*repository.OrderMemory
+	*memory.Order
 	mu      sync.Mutex
 	want    int
 	arrived int
@@ -177,8 +179,8 @@ func (r *readBarrier) disarm() {
 	r.release = nil
 }
 
-func (r *readBarrier) OrderByID(id int64) (domain.Order, error) {
-	order, err := r.OrderMemory.OrderByID(id)
+func (r *readBarrier) OrderByID(ctx context.Context, id int64) (domain.Order, error) {
+	order, err := r.Order.OrderByID(ctx, id)
 	r.mu.Lock()
 	release := r.release
 	if release != nil {
@@ -198,7 +200,7 @@ func (r *readBarrier) OrderByID(id int64) (domain.Order, error) {
 	return order, err
 }
 
-func newDeliveryFixture(t *testing.T) (*Cart, *Payment, *Delivery, *repository.OrderMemory) {
+func newDeliveryFixture(t *testing.T) (*Cart, *Payment, *Delivery, *memory.Order) {
 	t.Helper()
 	cart, payments, orders := newPayFixture(t)
 	delivery := NewDelivery(orders)
@@ -208,10 +210,10 @@ func newDeliveryFixture(t *testing.T) (*Cart, *Payment, *Delivery, *repository.O
 func paidOrder(t *testing.T, cart *Cart, payments *Payment, employee domain.DevEmployee, items ...domain.CartItem) domain.Order {
 	t.Helper()
 	order := confirmOrder(t, cart, employee, items...)
-	if _, err := payments.Pay(domain.DevCustomerID, order.ID, true); err != nil {
+	if _, err := payments.Pay(t.Context(), domain.DevCustomerID, order.ID, true); err != nil {
 		t.Fatal(err)
 	}
-	paid, err := cart.orders.OrderByID(order.ID)
+	paid, err := cart.orders.OrderByID(t.Context(), order.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -222,31 +224,32 @@ func paidOrder(t *testing.T, cart *Cart, payments *Payment, employee domain.DevE
 }
 
 // setStatus stores a state the HTTP flow cannot leave an order in.
-func setStatus(t *testing.T, orders *repository.OrderMemory, orderID int64, status domain.OrderStatus) {
+func setStatus(t *testing.T, orders *memory.Order, orderID int64, status domain.OrderStatus) {
 	t.Helper()
-	order, err := orders.OrderByID(orderID)
+	order, err := orders.OrderByID(t.Context(), orderID)
 	if err != nil {
 		t.Fatal(err)
 	}
+	expectedStatus := order.Status
 	if err := order.ChangeStatus(status, strconv.FormatInt(domain.DevCustomerID, 10)); err != nil {
 		t.Fatalf("set %s: %v", status, err)
 	}
-	if err := orders.Save(order); err != nil {
+	if err := orders.Save(t.Context(), order, expectedStatus); err != nil {
 		t.Fatal(err)
 	}
 }
 
-func assertDeliveryRejected(t *testing.T, delivery *Delivery, orders *repository.OrderMemory, orderID int64, target, status domain.OrderStatus, changes int) {
+func assertDeliveryRejected(t *testing.T, delivery *Delivery, orders *memory.Order, orderID int64, target, status domain.OrderStatus, changes int) {
 	t.Helper()
-	if _, err := delivery.Update(domain.SampleDevOperator(), orderID, target); !errors.Is(err, domain.ErrStatusChangeNotAllowed) {
+	if _, err := delivery.Update(t.Context(), domain.SampleDevOperator(), orderID, target); !errors.Is(err, domain.ErrStatusChangeNotAllowed) {
 		t.Fatalf("order %d %s to %s: got %v, want %v", orderID, status, target, err, domain.ErrStatusChangeNotAllowed)
 	}
 	assertStored(t, orders, orderID, status, changes)
 }
 
-func assertStored(t *testing.T, orders *repository.OrderMemory, orderID int64, status domain.OrderStatus, changes int) domain.Order {
+func assertStored(t *testing.T, orders *memory.Order, orderID int64, status domain.OrderStatus, changes int) domain.Order {
 	t.Helper()
-	order, err := orders.OrderByID(orderID)
+	order, err := orders.OrderByID(t.Context(), orderID)
 	if err != nil {
 		t.Fatal(err)
 	}

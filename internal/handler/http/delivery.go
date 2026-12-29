@@ -1,19 +1,14 @@
-package handler
+package httphandler
 
 import (
 	"encoding/json"
 	"errors"
 	"net/http"
-	"strconv"
 
 	"gogrocery/internal/domain"
 	"gogrocery/internal/repository"
 	"gogrocery/internal/service"
 )
-
-// devOperatorHeader supplies the stage-1 delivery operator id.
-// It is a development-only mechanism and is not authentication.
-const devOperatorHeader = "X-Dev-Operator-Id"
 
 type Delivery struct {
 	service *service.Delivery
@@ -49,7 +44,7 @@ func (h *Delivery) Update(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	order, err := h.service.Update(operator, orderID, req.Status)
+	order, err := h.service.Update(r.Context(), operator, orderID, req.Status)
 	if err != nil {
 		writeDeliveryError(w, err)
 		return
@@ -67,7 +62,7 @@ func (h *Delivery) Get(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	order, err := h.service.Get(orderID)
+	order, err := h.service.Get(r.Context(), orderID)
 	if err != nil {
 		writeDeliveryError(w, err)
 		return
@@ -75,40 +70,10 @@ func (h *Delivery) Get(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, newOrderResponse(order))
 }
 
-func requireDevOperator(w http.ResponseWriter, r *http.Request) (domain.DevOperator, bool) {
-	raw := r.Header.Get(devOperatorHeader)
-	id, err := strconv.ParseInt(raw, 10, 64)
-	operator := domain.SampleDevOperator()
-	if err != nil || id != operator.ID {
-		writeError(w, http.StatusBadRequest, errorCodeInvalidRequest, "development operator required")
-		return domain.DevOperator{}, false
-	}
-	return operator, true
-}
-
-// allowDeliveryRead accepts the development operator or the development customer.
-func allowDeliveryRead(w http.ResponseWriter, r *http.Request) bool {
-	if devOperatorID(r) {
-		return true
-	}
-	if _, err := devCustomerID(r); err == nil {
-		return true
-	}
-	writeError(w, http.StatusBadRequest, errorCodeInvalidRequest, "development operator or customer required")
-	return false
-}
-
-func devOperatorID(r *http.Request) bool {
-	raw := r.Header.Get(devOperatorHeader)
-	if raw == "" {
-		return false
-	}
-	id, err := strconv.ParseInt(raw, 10, 64)
-	return err == nil && id == domain.DevOperatorID
-}
-
 func writeDeliveryError(w http.ResponseWriter, err error) {
 	switch {
+	case errors.Is(err, repository.ErrOrderConflict):
+		writeError(w, http.StatusConflict, errorCodeInvalidStatusChange, "order status changed concurrently")
 	case errors.Is(err, repository.ErrOrderNotFound):
 		writeError(w, http.StatusNotFound, errorCodeNotFound, "No order with this id")
 	case errors.Is(err, domain.ErrStatusChangeNotAllowed):

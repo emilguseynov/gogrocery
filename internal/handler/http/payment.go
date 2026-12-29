@@ -1,4 +1,4 @@
-package handler
+package httphandler
 
 import (
 	"encoding/json"
@@ -79,7 +79,7 @@ func (h *Payment) Pay(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	payment, err := h.service.Pay(customerID, orderID, *req.Succeed)
+	payment, err := h.service.Pay(r.Context(), customerID, orderID, *req.Succeed)
 	if err != nil {
 		writePaymentError(w, err)
 		return
@@ -98,7 +98,7 @@ func (h *Payment) Get(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	payment, err := h.service.Get(customerID, orderID)
+	payment, err := h.service.Get(r.Context(), customerID, orderID)
 	if err != nil {
 		writePaymentError(w, err)
 		return
@@ -123,7 +123,7 @@ func (h *Payment) Refund(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	payment, err := h.service.Refund(customerID, orderID, req.AmountCents)
+	payment, err := h.service.Refund(r.Context(), customerID, orderID, req.AmountCents)
 	if err != nil {
 		writePaymentError(w, err)
 		return
@@ -133,6 +133,10 @@ func (h *Payment) Refund(w http.ResponseWriter, r *http.Request) {
 
 func writePaymentError(w http.ResponseWriter, err error) {
 	switch {
+	case errors.Is(err, repository.ErrPaymentExists):
+		writeError(w, http.StatusConflict, errorCodeInvalidStatusChange, "payment already exists for this order")
+	case errors.Is(err, repository.ErrOrderConflict):
+		writeError(w, http.StatusConflict, errorCodeInvalidStatusChange, "order status changed concurrently")
 	case errors.Is(err, repository.ErrOrderNotFound), errors.Is(err, service.ErrOrderNotOwned):
 		writeError(w, http.StatusNotFound, errorCodeNotFound, "No order with this id")
 	case errors.Is(err, repository.ErrPaymentNotFound):
