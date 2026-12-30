@@ -10,6 +10,8 @@ import (
 	"gogrocery/internal/domain"
 	"gogrocery/internal/repository/memory"
 	"gogrocery/internal/service"
+
+	"github.com/gin-gonic/gin"
 )
 
 // POST /orders/{id}/payment selects a successful or failed payment for the
@@ -155,18 +157,18 @@ type paymentTxnBody struct {
 	AmountCents int64                         `json:"amountCents"`
 }
 
-func newPaymentMux() (*http.ServeMux, *memory.Order) {
+func newPaymentMux() (http.Handler, *memory.Order) {
 	catalog := service.NewCatalog(memory.NewSampleCatalog())
 	orders := memory.NewOrder()
 	cartService := service.NewCart(memory.NewCart(), orders, &catalog)
 	payService := service.NewPayment(memory.NewPayment(), orders)
-	mux := http.NewServeMux()
+	mux := gin.New()
 	NewCart(&cartService).Register(mux)
 	NewPayment(&payService).Register(mux)
 	return mux, orders
 }
 
-func fulfillHTTP(t *testing.T, mux *http.ServeMux, employeeID string) orderResponse {
+func fulfillHTTP(t *testing.T, mux http.Handler, employeeID string) orderResponse {
 	t.Helper()
 	order := placeHTTPOrder(t, mux, domain.SampleDevEmployee().StoreID)
 	postProcessing(t, mux, "/orders/"+itoa(order.ID)+"/processing", employeeID, http.StatusOK, "")
@@ -180,7 +182,7 @@ func fulfillHTTP(t *testing.T, mux *http.ServeMux, employeeID string) orderRespo
 }
 
 // postPayment checks the JSON error code when wantCode is set.
-func postPayment(t *testing.T, mux *http.ServeMux, orderID int64, body string, want int, wantCode string) *httptest.ResponseRecorder {
+func postPayment(t *testing.T, mux http.Handler, orderID int64, body string, want int, wantCode string) *httptest.ResponseRecorder {
 	t.Helper()
 	path := "/orders/" + itoa(orderID) + "/payment"
 	if orderID == 0 {

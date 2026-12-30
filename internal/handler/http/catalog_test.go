@@ -6,6 +6,8 @@ import (
 
 	"gogrocery/internal/repository/memory"
 	"gogrocery/internal/service"
+
+	"github.com/gin-gonic/gin"
 )
 
 func TestListStoreProducts(t *testing.T) {
@@ -34,10 +36,10 @@ func TestListStoreProducts(t *testing.T) {
 	}
 }
 
-func newCatalogMux() *http.ServeMux {
+func newCatalogMux() http.Handler {
 	catalog := service.NewCatalog(memory.NewSampleCatalog())
 	h := NewCatalog(&catalog)
-	mux := http.NewServeMux()
+	mux := gin.New()
 	h.Register(mux)
 	return mux
 }

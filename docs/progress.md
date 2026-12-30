@@ -2,7 +2,7 @@
 
 Track implementation against the [implementation guide](grocerygo-implementation-guide.md) and the [Stage 1 guide](grocerygo-stage-1-implementation-guide.md).
 
-**Now:** Stage 3, step 13. Move the HTTP routes and handlers to Gin while preserving paths, JSON and status codes.
+**Now:** Stage 4, step 15. Add registration, login and role-based authorization.
 
 ## Stage 1: In-memory API
 
@@ -59,15 +59,15 @@ PostgreSQL is the default. See the [local setup](../README.md#run) for Compose, 
 
 ## Stage 3: Gin
 
-- [ ] **13. Gin router.** Serve every current route with Gin. Handlers use Gin. Health and graceful shutdown stay. Domain, service, and repository packages do not import Gin. Paths, JSON, and status codes stay the same.
-- [ ] **14. Gin middleware.** Panic recovery, request IDs, request logging, CORS, and request timeouts. Authentication and rate limiting are added in Stage 4, on this same Gin engine.
+- [x] **13. Gin router.** Serve every current route with Gin. Handlers use Gin. Health and graceful shutdown stay. Domain, service, and repository packages do not import Gin. Paths, JSON, and status codes stay the same.
+- [x] **14. Gin middleware.** Panic recovery, request IDs, request logging, CORS, and request timeouts. Authentication and rate limiting are added in Stage 4, on this same Gin engine.
 
 ### Stage 3 is done when
 
-- [ ] Every endpoint is served by Gin.
-- [ ] The HTTP contract is unchanged.
-- [ ] Business packages do not import Gin.
-- [ ] Recovery, request IDs, request logging, CORS, and request timeouts run as Gin middleware.
+- [x] Every endpoint is served by Gin.
+- [x] The HTTP contract is unchanged.
+- [x] Business packages do not import Gin.
+- [x] Recovery, request IDs, request logging, CORS, and request timeouts run as Gin middleware.
 
 ## Stage 4: Safeguards
 

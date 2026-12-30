@@ -10,6 +10,8 @@ import (
 	"gogrocery/internal/domain"
 	"gogrocery/internal/repository/memory"
 	"gogrocery/internal/service"
+
+	"github.com/gin-gonic/gin"
 )
 
 func TestStartProcessingHTTP(t *testing.T) {
@@ -88,7 +90,7 @@ type statusChangeBody struct {
 	Actor string             `json:"actor"`
 }
 
-func placeHTTPOrder(t *testing.T, mux *http.ServeMux, storeID int64) orderResponse {
+func placeHTTPOrder(t *testing.T, mux http.Handler, storeID int64) orderResponse {
 	t.Helper()
 	opened := doJSON(t, mux, http.MethodPost, "/carts", `{"storeId":`+itoa(storeID)+`}`, http.StatusOK)
 	var cart cartResponse
@@ -104,18 +106,18 @@ func placeHTTPOrder(t *testing.T, mux *http.ServeMux, storeID int64) orderRespon
 }
 
 // newProcessingMux registers only the cart handler. Start-processing is one of its routes.
-func newProcessingMux() (*http.ServeMux, *memory.Order) {
+func newProcessingMux() (http.Handler, *memory.Order) {
 	catalog := service.NewCatalog(memory.NewSampleCatalog())
 	orders := memory.NewOrder()
 	cartService := service.NewCart(memory.NewCart(), orders, &catalog)
 	h := NewCart(&cartService)
-	mux := http.NewServeMux()
+	mux := gin.New()
 	h.Register(mux)
 	return mux, orders
 }
 
 // postProcessing checks the JSON error code when wantCode is set.
-func postProcessing(t *testing.T, mux *http.ServeMux, path, employeeID string, want int, wantCode string) *httptest.ResponseRecorder {
+func postProcessing(t *testing.T, mux http.Handler, path, employeeID string, want int, wantCode string) *httptest.ResponseRecorder {
 	t.Helper()
 	req := httptest.NewRequest(http.MethodPost, path, nil)
 	if employeeID != "" {
@@ -257,7 +259,7 @@ type fulfilledItemResponse struct {
 	PriceCents        int64  `json:"priceCents"`
 }
 
-func placeHTTPLine(t *testing.T, mux *http.ServeMux, storeID, productID, quantity int64) orderResponse {
+func placeHTTPLine(t *testing.T, mux http.Handler, storeID, productID, quantity int64) orderResponse {
 	t.Helper()
 	opened := doJSON(t, mux, http.MethodPost, "/carts", `{"storeId":`+itoa(storeID)+`}`, http.StatusOK)
 	var cart cartResponse
@@ -272,12 +274,12 @@ func placeHTTPLine(t *testing.T, mux *http.ServeMux, storeID, productID, quantit
 	return order
 }
 
-func newFulfillMux() (*http.ServeMux, *memory.Order, *service.Catalog) {
+func newFulfillMux() (http.Handler, *memory.Order, *service.Catalog) {
 	catalog := service.NewCatalog(memory.NewSampleCatalog())
 	orders := memory.NewOrder()
 	cartService := service.NewCart(memory.NewCart(), orders, &catalog)
 	h := NewCart(&cartService)
-	mux := http.NewServeMux()
+	mux := gin.New()
 	h.Register(mux)
 	return mux, orders, &catalog
 }
@@ -294,7 +296,7 @@ func mustOffer(t *testing.T, catalog *service.Catalog, storeID, productID int64)
 	return offer
 }
 
-func postEmployee(t *testing.T, mux *http.ServeMux, path, employeeID string) *httptest.ResponseRecorder {
+func postEmployee(t *testing.T, mux http.Handler, path, employeeID string) *httptest.ResponseRecorder {
 	t.Helper()
 	req := httptest.NewRequest(http.MethodPost, path, nil)
 	if employeeID != "" {

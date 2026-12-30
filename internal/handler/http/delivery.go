@@ -1,9 +1,10 @@
 package httphandler
 
 import (
-	"encoding/json"
 	"errors"
 	"net/http"
+
+	"github.com/gin-gonic/gin"
 
 	"gogrocery/internal/domain"
 	"gogrocery/internal/repository"
@@ -18,69 +19,88 @@ func NewDelivery(service *service.Delivery) Delivery {
 	return Delivery{service: service}
 }
 
-func (h Delivery) Register(mux *http.ServeMux) {
-	mux.HandleFunc("POST /orders/{id}/delivery", h.Update)
-	mux.HandleFunc("GET /orders/{id}/delivery", h.Get)
+func (h Delivery) Register(router *gin.Engine) {
+	router.POST("/orders/:id/delivery", h.Update)
+	router.GET("/orders/:id/delivery", h.Get)
+	router.HEAD("/orders/:id/delivery", h.Get)
 }
 
 type deliveryRequest struct {
 	Status domain.OrderStatus `json:"status"`
 }
 
-// POST /orders/{id}/delivery
-func (h *Delivery) Update(w http.ResponseWriter, r *http.Request) {
-	operator, ok := requireDevOperator(w, r)
+// POST /orders/:id/delivery
+func (h *Delivery) Update(c *gin.Context) {
+	operator, ok := requireDevOperator(c)
 	if !ok {
 		return
 	}
-	orderID, ok := pathID(w, r, "id")
+	orderID, ok := pathID(c, "id")
 	if !ok {
 		return
 	}
 
 	var req deliveryRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeError(w, http.StatusBadRequest, errorCodeInvalidRequest, "invalid request")
+	if err := c.ShouldBindJSON(&req); err != nil {
+		writeError(c, http.StatusBadRequest, errorCodeInvalidRequest, "invalid request")
 		return
 	}
 
-	order, err := h.service.Update(r.Context(), operator, orderID, req.Status)
+	order, err := h.service.Update(c.Request.Context(), operator, orderID, req.Status)
 	if err != nil {
-		writeDeliveryError(w, err)
+		writeDeliveryError(c, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, newOrderResponse(order))
+	c.JSON(http.StatusOK, newOrderResponse(order))
 }
 
-// GET /orders/{id}/delivery
-func (h *Delivery) Get(w http.ResponseWriter, r *http.Request) {
-	if !allowDeliveryRead(w, r) {
+// GET /orders/:id/delivery
+func (h *Delivery) Get(c *gin.Context) {
+	if !allowDeliveryRead(c) {
 		return
 	}
-	orderID, ok := pathID(w, r, "id")
+	orderID, ok := pathID(c, "id")
 	if !ok {
 		return
 	}
 
-	order, err := h.service.Get(r.Context(), orderID)
+	order, err := h.service.Get(c.Request.Context(), orderID)
 	if err != nil {
-		writeDeliveryError(w, err)
+		writeDeliveryError(c, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, newOrderResponse(order))
+	c.JSON(http.StatusOK, newOrderResponse(order))
 }
 
-func writeDeliveryError(w http.ResponseWriter, err error) {
+func writeDeliveryError(c *gin.Context, err error) {
+	if writeTimeoutError(c, err) {
+		return
+	}
 	switch {
 	case errors.Is(err, repository.ErrOrderConflict):
-		writeError(w, http.StatusConflict, errorCodeInvalidStatusChange, "order status changed concurrently")
+		writeError(
+			c,
+			http.StatusConflict,
+			errorCodeInvalidStatusChange,
+			"order status changed concurrently",
+		)
 	case errors.Is(err, repository.ErrOrderNotFound):
-		writeError(w, http.StatusNotFound, errorCodeNotFound, "No order with this id")
+		writeError(c, http.StatusNotFound, errorCodeNotFound, "No order with this id")
 	case errors.Is(err, domain.ErrStatusChangeNotAllowed):
-		writeError(w, http.StatusConflict, errorCodeInvalidStatusChange, "status change is not allowed")
+		writeError(
+			c,
+			http.StatusConflict,
+			errorCodeInvalidStatusChange,
+			"status change is not allowed",
+		)
 	case errors.Is(err, service.ErrNotDeliveryStatus):
-		writeError(w, http.StatusBadRequest, errorCodeInvalidRequest, "status is not a delivery status")
+		writeError(
+			c,
+			http.StatusBadRequest,
+			errorCodeInvalidRequest,
+			"status is not a delivery status",
+		)
 	default:
-		writeError(w, http.StatusInternalServerError, errorCodeInternal, errorMessageInternal)
+		writeError(c, http.StatusInternalServerError, errorCodeInternal, errorMessageInternal)
 	}
 }

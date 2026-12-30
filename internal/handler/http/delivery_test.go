@@ -10,6 +10,8 @@ import (
 	"gogrocery/internal/domain"
 	"gogrocery/internal/repository/memory"
 	"gogrocery/internal/service"
+
+	"github.com/gin-gonic/gin"
 )
 
 // POST /orders/{id}/delivery lets the development operator move a paid order
@@ -98,26 +100,26 @@ func TestDeliveryHTTP(t *testing.T) {
 	assertDeliveryBody(t, seen, paid.ID, domain.OrderOutForDelivery, domain.OrderDelivered, 7)
 }
 
-func newDeliveryMux() (*http.ServeMux, *memory.Order) {
+func newDeliveryMux() (http.Handler, *memory.Order) {
 	catalog := service.NewCatalog(memory.NewSampleCatalog())
 	orders := memory.NewOrder()
 	cartService := service.NewCart(memory.NewCart(), orders, &catalog)
 	payService := service.NewPayment(memory.NewPayment(), orders)
 	deliveryService := service.NewDelivery(orders)
-	mux := http.NewServeMux()
+	mux := gin.New()
 	NewCart(&cartService).Register(mux)
 	NewPayment(&payService).Register(mux)
 	NewDelivery(&deliveryService).Register(mux)
 	return mux, orders
 }
 
-func doDelivery(t *testing.T, mux *http.ServeMux, method string, orderID int64, header, value, body string, want int) *httptest.ResponseRecorder {
+func doDelivery(t *testing.T, mux http.Handler, method string, orderID int64, header, value, body string, want int) *httptest.ResponseRecorder {
 	t.Helper()
 	return doDeliveryPath(t, mux, method, "/orders/"+itoa(orderID)+"/delivery", header, value, body, want)
 }
 
 // doDeliveryPath sends at most the one identity header it is given.
-func doDeliveryPath(t *testing.T, mux *http.ServeMux, method, path, header, value, body string, want int) *httptest.ResponseRecorder {
+func doDeliveryPath(t *testing.T, mux http.Handler, method, path, header, value, body string, want int) *httptest.ResponseRecorder {
 	t.Helper()
 	req := httptest.NewRequest(method, path, bytes.NewBufferString(body))
 	if header != "" {

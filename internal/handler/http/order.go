@@ -4,6 +4,8 @@ import (
 	"errors"
 	"net/http"
 
+	"github.com/gin-gonic/gin"
+
 	"gogrocery/internal/domain"
 	"gogrocery/internal/repository"
 	"gogrocery/internal/service"
@@ -65,55 +67,63 @@ func newOrderResponse(order domain.Order) orderResponse {
 	}
 }
 
-// POST /orders/{id}/processing
-func (h *Cart) StartProcessing(w http.ResponseWriter, r *http.Request) {
-	employee, ok := requireDevEmployee(w, r)
+// POST /orders/:id/processing
+func (h *Cart) StartProcessing(c *gin.Context) {
+	employee, ok := requireDevEmployee(c)
 	if !ok {
 		return
 	}
-	orderID, ok := pathID(w, r, "id")
+	orderID, ok := pathID(c, "id")
 	if !ok {
 		return
 	}
 
-	order, err := h.service.StartProcessing(r.Context(), employee, orderID)
+	order, err := h.service.StartProcessing(c.Request.Context(), employee, orderID)
 	if err != nil {
-		writeOrderError(w, err)
+		writeOrderError(c, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, newOrderResponse(order))
+	c.JSON(http.StatusOK, newOrderResponse(order))
 }
 
-// POST /orders/{id}/fulfillment
-func (h *Cart) Fulfill(w http.ResponseWriter, r *http.Request) {
-	employee, ok := requireDevEmployee(w, r)
+// POST /orders/:id/fulfillment
+func (h *Cart) Fulfill(c *gin.Context) {
+	employee, ok := requireDevEmployee(c)
 	if !ok {
 		return
 	}
-	orderID, ok := pathID(w, r, "id")
+	orderID, ok := pathID(c, "id")
 	if !ok {
 		return
 	}
 
-	order, err := h.service.Fulfill(r.Context(), employee, orderID)
+	order, err := h.service.Fulfill(c.Request.Context(), employee, orderID)
 	if err != nil {
-		writeOrderError(w, err)
+		writeOrderError(c, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, newOrderResponse(order))
+	c.JSON(http.StatusOK, newOrderResponse(order))
 }
 
-func writeOrderError(w http.ResponseWriter, err error) {
+func writeOrderError(c *gin.Context, err error) {
+	if writeTimeoutError(c, err) {
+		return
+	}
 	switch {
 	case errors.Is(err, repository.ErrOrderConflict):
-		writeError(w, http.StatusConflict, errorCodeInvalidStatusChange, "order status changed concurrently")
+		writeError(
+			c,
+			http.StatusConflict,
+			errorCodeInvalidStatusChange,
+			"order status changed concurrently",
+		)
 	case errors.Is(err, repository.ErrOrderNotFound), errors.Is(err, service.ErrOrderNotAtStore):
-		writeError(w, http.StatusNotFound, errorCodeNotFound, "No order with this id")
+		writeError(c, http.StatusNotFound, errorCodeNotFound, "No order with this id")
 	case errors.Is(err, domain.ErrStatusChangeNotAllowed):
-		writeError(w, http.StatusConflict, errorCodeInvalidStatusChange, "order is not placed")
+		writeError(c, http.StatusConflict, errorCodeInvalidStatusChange, "order is not placed")
 	case errors.Is(err, service.ErrNothingToFulfill):
-		writeError(w, http.StatusConflict, errorCodeNothingToFulfill, "nothing to fulfill")
+		writeError(c, http.StatusConflict, errorCodeNothingToFulfill, "nothing to fulfill")
 	default:
-		writeError(w, http.StatusInternalServerError, errorCodeInternal, errorMessageInternal)
+		writeError(c, http.StatusInternalServerError, errorCodeInternal, errorMessageInternal)
 	}
 }

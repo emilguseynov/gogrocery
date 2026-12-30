@@ -21,7 +21,7 @@ func Run() int {
 		addr = ":8080"
 	}
 
-	var router *http.ServeMux
+	var router http.Handler
 	if os.Getenv("GROCERY_STORAGE") == "memory" {
 		router = NewRouter()
 	} else {

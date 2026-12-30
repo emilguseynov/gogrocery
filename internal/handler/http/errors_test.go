@@ -16,6 +16,8 @@ import (
 	"gogrocery/internal/repository"
 	"gogrocery/internal/repository/memory"
 	"gogrocery/internal/service"
+
+	"github.com/gin-gonic/gin"
 )
 
 // Every handler error is JSON: {"code":"...","message":"..."}.
@@ -187,7 +189,7 @@ func assertErrorBody(t *testing.T, rec *httptest.ResponseRecorder, status int, c
 }
 
 // sendWithHeader sends at most the one identity header it is given.
-func sendWithHeader(mux *http.ServeMux, method, path, header, value, body string) *httptest.ResponseRecorder {
+func sendWithHeader(mux http.Handler, method, path, header, value, body string) *httptest.ResponseRecorder {
 	req := httptest.NewRequest(method, path, bytes.NewBufferString(body))
 	if header != "" {
 		req.Header.Set(header, value)
@@ -200,13 +202,13 @@ func sendWithHeader(mux *http.ServeMux, method, path, header, value, body string
 	return rec
 }
 
-func newAPIMux(orders repository.OrderRepository) *http.ServeMux {
+func newAPIMux(orders repository.OrderRepository) http.Handler {
 	catalog := service.NewCatalog(memory.NewSampleCatalog())
 	cartService := service.NewCart(memory.NewCart(), orders, &catalog)
 	payService := service.NewPayment(memory.NewPayment(), orders)
 	deliveryService := service.NewDelivery(orders)
 	catalogHandler := NewCatalog(&catalog)
-	mux := http.NewServeMux()
+	mux := gin.New()
 	catalogHandler.Register(mux)
 	NewCart(&cartService).Register(mux)
 	NewPayment(&payService).Register(mux)
@@ -231,7 +233,7 @@ func TestCatalogRepositoryErrorIsInternal(t *testing.T) {
 	const cause = "pgx: dial tcp 10.0.0.5:5432: connection refused"
 	catalog := service.NewCatalog(failingCatalog{err: errors.New(cause)})
 	cartService := service.NewCart(memory.NewCart(), memory.NewOrder(), &catalog)
-	mux := http.NewServeMux()
+	mux := gin.New()
 	catalogHandler := NewCatalog(&catalog)
 	cartHandler := NewCart(&cartService)
 	catalogHandler.Register(mux)

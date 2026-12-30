@@ -1,9 +1,10 @@
 package httphandler
 
 import (
-	"encoding/json"
 	"errors"
 	"net/http"
+
+	"github.com/gin-gonic/gin"
 
 	"gogrocery/internal/domain"
 	"gogrocery/internal/repository"
@@ -18,10 +19,11 @@ func NewPayment(service *service.Payment) Payment {
 	return Payment{service: service}
 }
 
-func (h Payment) Register(mux *http.ServeMux) {
-	mux.HandleFunc("POST /orders/{id}/payment", h.Pay)
-	mux.HandleFunc("GET /orders/{id}/payment", h.Get)
-	mux.HandleFunc("POST /orders/{id}/payment/refunds", h.Refund)
+func (h Payment) Register(router *gin.Engine) {
+	router.POST("/orders/:id/payment", h.Pay)
+	router.GET("/orders/:id/payment", h.Get)
+	router.HEAD("/orders/:id/payment", h.Get)
+	router.POST("/orders/:id/payment/refunds", h.Refund)
 }
 
 type payRequest struct {
@@ -62,92 +64,116 @@ func newPaymentResponse(payment domain.Payment) paymentResponse {
 	}
 }
 
-// POST /orders/{id}/payment
-func (h *Payment) Pay(w http.ResponseWriter, r *http.Request) {
-	customerID, ok := requireDevCustomer(w, r)
+// POST /orders/:id/payment
+func (h *Payment) Pay(c *gin.Context) {
+	customerID, ok := requireDevCustomer(c)
 	if !ok {
 		return
 	}
-	orderID, ok := pathID(w, r, "id")
+	orderID, ok := pathID(c, "id")
 	if !ok {
 		return
 	}
 
 	var req payRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.Succeed == nil {
-		writeError(w, http.StatusBadRequest, errorCodeInvalidRequest, "invalid request")
+	if err := c.ShouldBindJSON(&req); err != nil || req.Succeed == nil {
+		writeError(c, http.StatusBadRequest, errorCodeInvalidRequest, "invalid request")
 		return
 	}
 
-	payment, err := h.service.Pay(r.Context(), customerID, orderID, *req.Succeed)
+	payment, err := h.service.Pay(c.Request.Context(), customerID, orderID, *req.Succeed)
 	if err != nil {
-		writePaymentError(w, err)
+		writePaymentError(c, err)
 		return
 	}
-	writeJSON(w, http.StatusCreated, newPaymentResponse(payment))
+	c.JSON(http.StatusCreated, newPaymentResponse(payment))
 }
 
-// GET /orders/{id}/payment
-func (h *Payment) Get(w http.ResponseWriter, r *http.Request) {
-	customerID, ok := requireDevCustomer(w, r)
+// GET /orders/:id/payment
+func (h *Payment) Get(c *gin.Context) {
+	customerID, ok := requireDevCustomer(c)
 	if !ok {
 		return
 	}
-	orderID, ok := pathID(w, r, "id")
+	orderID, ok := pathID(c, "id")
 	if !ok {
 		return
 	}
 
-	payment, err := h.service.Get(r.Context(), customerID, orderID)
+	payment, err := h.service.Get(c.Request.Context(), customerID, orderID)
 	if err != nil {
-		writePaymentError(w, err)
+		writePaymentError(c, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, newPaymentResponse(payment))
+	c.JSON(http.StatusOK, newPaymentResponse(payment))
 }
 
-// POST /orders/{id}/payment/refunds
-func (h *Payment) Refund(w http.ResponseWriter, r *http.Request) {
-	customerID, ok := requireDevCustomer(w, r)
+// POST /orders/:id/payment/refunds
+func (h *Payment) Refund(c *gin.Context) {
+	customerID, ok := requireDevCustomer(c)
 	if !ok {
 		return
 	}
-	orderID, ok := pathID(w, r, "id")
+	orderID, ok := pathID(c, "id")
 	if !ok {
 		return
 	}
 
 	var req refundRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeError(w, http.StatusBadRequest, errorCodeInvalidRequest, "invalid request")
+	if err := c.ShouldBindJSON(&req); err != nil {
+		writeError(c, http.StatusBadRequest, errorCodeInvalidRequest, "invalid request")
 		return
 	}
 
-	payment, err := h.service.Refund(r.Context(), customerID, orderID, req.AmountCents)
+	payment, err := h.service.Refund(c.Request.Context(), customerID, orderID, req.AmountCents)
 	if err != nil {
-		writePaymentError(w, err)
+		writePaymentError(c, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, newPaymentResponse(payment))
+	c.JSON(http.StatusOK, newPaymentResponse(payment))
 }
 
-func writePaymentError(w http.ResponseWriter, err error) {
+func writePaymentError(c *gin.Context, err error) {
+	if writeTimeoutError(c, err) {
+		return
+	}
+
 	switch {
 	case errors.Is(err, repository.ErrPaymentExists):
-		writeError(w, http.StatusConflict, errorCodeInvalidStatusChange, "payment already exists for this order")
+		writeError(
+			c,
+			http.StatusConflict,
+			errorCodeInvalidStatusChange,
+			"payment already exists for this order",
+		)
 	case errors.Is(err, repository.ErrOrderConflict):
-		writeError(w, http.StatusConflict, errorCodeInvalidStatusChange, "order status changed concurrently")
+		writeError(
+			c,
+			http.StatusConflict,
+			errorCodeInvalidStatusChange,
+			"order status changed concurrently",
+		)
 	case errors.Is(err, repository.ErrOrderNotFound), errors.Is(err, service.ErrOrderNotOwned):
-		writeError(w, http.StatusNotFound, errorCodeNotFound, "No order with this id")
+		writeError(c, http.StatusNotFound, errorCodeNotFound, "No order with this id")
 	case errors.Is(err, repository.ErrPaymentNotFound):
-		writeError(w, http.StatusNotFound, errorCodeNotFound, "No payment for this order")
+		writeError(c, http.StatusNotFound, errorCodeNotFound, "No payment for this order")
 	case errors.Is(err, service.ErrOrderNotConfirmed):
-		writeError(w, http.StatusConflict, errorCodeInvalidStatusChange, "order is not confirmed")
+		writeError(c, http.StatusConflict, errorCodeInvalidStatusChange, "order is not confirmed")
 	case errors.Is(err, domain.ErrRefundNotPositive):
-		writeError(w, http.StatusBadRequest, errorCodeInvalidRequest, "refund amount must be positive")
+		writeError(
+			c,
+			http.StatusBadRequest,
+			errorCodeInvalidRequest,
+			"refund amount must be positive",
+		)
 	case errors.Is(err, domain.ErrRefundExceedsCaptured):
-		writeError(w, http.StatusConflict, errorCodeRefundExceedsCaptured, "refund exceeds captured amount")
+		writeError(
+			c,
+			http.StatusConflict,
+			errorCodeRefundExceedsCaptured,
+			"refund exceeds captured amount",
+		)
 	default:
-		writeError(w, http.StatusInternalServerError, errorCodeInternal, errorMessageInternal)
+		writeError(c, http.StatusInternalServerError, errorCodeInternal, errorMessageInternal)
 	}
 }

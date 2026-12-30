@@ -6,6 +6,8 @@ import (
 	"strconv"
 
 	"gogrocery/internal/domain"
+
+	"github.com/gin-gonic/gin"
 )
 
 // Development identities stand in for authentication during local development.
@@ -17,8 +19,8 @@ const (
 
 var errDevCustomerRequired = errors.New("development customer required")
 
-func devCustomerID(r *http.Request) (int64, error) {
-	raw := r.Header.Get(devCustomerHeader)
+func devCustomerID(c *gin.Context) (int64, error) {
+	raw := c.GetHeader(devCustomerHeader)
 	id, err := strconv.ParseInt(raw, 10, 64)
 	if err != nil || id != domain.DevCustomerID {
 		return 0, errDevCustomerRequired
@@ -26,51 +28,51 @@ func devCustomerID(r *http.Request) (int64, error) {
 	return id, nil
 }
 
-func requireDevCustomer(w http.ResponseWriter, r *http.Request) (int64, bool) {
-	customerID, err := devCustomerID(r)
+func requireDevCustomer(c *gin.Context) (int64, bool) {
+	customerID, err := devCustomerID(c)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, errorCodeInvalidRequest, "development customer required")
+		writeError(c, http.StatusBadRequest, errorCodeInvalidRequest, "development customer required")
 		return 0, false
 	}
 	return customerID, true
 }
 
-func requireDevEmployee(w http.ResponseWriter, r *http.Request) (domain.DevEmployee, bool) {
-	raw := r.Header.Get(devEmployeeHeader)
+func requireDevEmployee(c *gin.Context) (domain.DevEmployee, bool) {
+	raw := c.GetHeader(devEmployeeHeader)
 	id, err := strconv.ParseInt(raw, 10, 64)
 	employee := domain.SampleDevEmployee()
 	if err != nil || id != employee.ID {
-		writeError(w, http.StatusBadRequest, errorCodeInvalidRequest, "development employee required")
+		writeError(c, http.StatusBadRequest, errorCodeInvalidRequest, "development employee required")
 		return domain.DevEmployee{}, false
 	}
 	return employee, true
 }
 
-func requireDevOperator(w http.ResponseWriter, r *http.Request) (domain.DevOperator, bool) {
-	raw := r.Header.Get(devOperatorHeader)
+func requireDevOperator(c *gin.Context) (domain.DevOperator, bool) {
+	raw := c.GetHeader(devOperatorHeader)
 	id, err := strconv.ParseInt(raw, 10, 64)
 	operator := domain.SampleDevOperator()
 	if err != nil || id != operator.ID {
-		writeError(w, http.StatusBadRequest, errorCodeInvalidRequest, "development operator required")
+		writeError(c, http.StatusBadRequest, errorCodeInvalidRequest, "development operator required")
 		return domain.DevOperator{}, false
 	}
 	return operator, true
 }
 
 // allowDeliveryRead accepts the development operator or the development customer.
-func allowDeliveryRead(w http.ResponseWriter, r *http.Request) bool {
-	if devOperatorID(r) {
+func allowDeliveryRead(c *gin.Context) bool {
+	if devOperatorID(c) {
 		return true
 	}
-	if _, err := devCustomerID(r); err == nil {
+	if _, err := devCustomerID(c); err == nil {
 		return true
 	}
-	writeError(w, http.StatusBadRequest, errorCodeInvalidRequest, "development operator or customer required")
+	writeError(c, http.StatusBadRequest, errorCodeInvalidRequest, "development operator or customer required")
 	return false
 }
 
-func devOperatorID(r *http.Request) bool {
-	raw := r.Header.Get(devOperatorHeader)
+func devOperatorID(c *gin.Context) bool {
+	raw := c.GetHeader(devOperatorHeader)
 	if raw == "" {
 		return false
 	}
@@ -78,10 +80,10 @@ func devOperatorID(r *http.Request) bool {
 	return err == nil && id == domain.DevOperatorID
 }
 
-func pathID(w http.ResponseWriter, r *http.Request, name string) (int64, bool) {
-	id, err := strconv.ParseInt(r.PathValue(name), 10, 64)
+func pathID(c *gin.Context, name string) (int64, bool) {
+	id, err := strconv.ParseInt(c.Param(name), 10, 64)
 	if err != nil || id <= 0 {
-		writeError(w, http.StatusBadRequest, errorCodeInvalidRequest, "invalid id")
+		writeError(c, http.StatusBadRequest, errorCodeInvalidRequest, "invalid id")
 		return 0, false
 	}
 	return id, true

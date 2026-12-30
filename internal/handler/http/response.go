@@ -2,8 +2,11 @@
 package httphandler
 
 import (
-	"encoding/json"
+	"context"
+	"errors"
 	"net/http"
+
+	"github.com/gin-gonic/gin"
 )
 
 const (
@@ -25,14 +28,15 @@ type httpError struct {
 	Message string `json:"message"`
 }
 
-func writeJSON(w http.ResponseWriter, status int, value any) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(value)
+func writeError(c *gin.Context, status int, code, message string) {
+	c.JSON(status, httpError{Code: code, Message: message})
 }
 
-// writeError sends {"code":"...","message":"..."} and nothing else.
-// message is a fixed phrase. Callers must not pass err.Error().
-func writeError(w http.ResponseWriter, status int, code, message string) {
-	writeJSON(w, status, httpError{Code: code, Message: message})
+func writeTimeoutError(c *gin.Context, err error) bool {
+	if errors.Is(err, context.DeadlineExceeded) {
+		writeError(c, http.StatusGatewayTimeout, "request_timeout", "request timed out")
+		return true
+	}
+
+	return false
 }

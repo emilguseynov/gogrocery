@@ -11,6 +11,8 @@ import (
 	"gogrocery/internal/domain"
 	"gogrocery/internal/repository/memory"
 	"gogrocery/internal/service"
+
+	"github.com/gin-gonic/gin"
 )
 
 func TestCartHTTPFlow(t *testing.T) {
@@ -105,16 +107,16 @@ func TestCartHTTPErrors(t *testing.T) {
 	doJSON(t, mux, http.MethodGet, "/carts/abc", "", http.StatusBadRequest)
 }
 
-func newCartMux() *http.ServeMux {
+func newCartMux() http.Handler {
 	catalog := service.NewCatalog(memory.NewSampleCatalog())
 	cartService := service.NewCart(memory.NewCart(), memory.NewOrder(), &catalog)
 	h := NewCart(&cartService)
-	mux := http.NewServeMux()
+	mux := gin.New()
 	h.Register(mux)
 	return mux
 }
 
-func doJSON(t *testing.T, mux *http.ServeMux, method, path, body string, want int) *httptest.ResponseRecorder {
+func doJSON(t *testing.T, mux http.Handler, method, path, body string, want int) *httptest.ResponseRecorder {
 	t.Helper()
 	rec, err := doJSONErr(mux, method, path, body)
 	if err != nil {
@@ -126,7 +128,7 @@ func doJSON(t *testing.T, mux *http.ServeMux, method, path, body string, want in
 	return rec
 }
 
-func doJSONErr(mux *http.ServeMux, method, path, body string) (*httptest.ResponseRecorder, error) {
+func doJSONErr(mux http.Handler, method, path, body string) (*httptest.ResponseRecorder, error) {
 	var reader *bytes.Buffer
 	if body == "" {
 		reader = bytes.NewBuffer(nil)

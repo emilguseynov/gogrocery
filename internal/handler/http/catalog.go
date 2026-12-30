@@ -5,6 +5,8 @@ import (
 	"net/http"
 	"strconv"
 
+	"github.com/gin-gonic/gin"
+
 	"gogrocery/internal/domain"
 	"gogrocery/internal/service"
 )
@@ -17,10 +19,13 @@ func NewCatalog(service *service.Catalog) Catalog {
 	return Catalog{service: service}
 }
 
-func (h Catalog) Register(mux *http.ServeMux) {
-	mux.HandleFunc("GET /stores", h.ListStores)
-	mux.HandleFunc("GET /stores/{id}", h.Store)
-	mux.HandleFunc("GET /stores/{id}/products", h.ListStoreProducts)
+func (h Catalog) Register(router *gin.Engine) {
+	router.GET("/stores", h.ListStores)
+	router.HEAD("/stores", h.ListStores)
+	router.GET("/stores/:id", h.Store)
+	router.HEAD("/stores/:id", h.Store)
+	router.GET("/stores/:id/products", h.ListStoreProducts)
+	router.HEAD("/stores/:id/products", h.ListStoreProducts)
 }
 
 // GET stores
@@ -37,10 +42,10 @@ func newStoreResponse(store domain.Store) storeResponse {
 	}
 }
 
-func (h *Catalog) ListStores(w http.ResponseWriter, r *http.Request) {
-	stores, err := h.service.ActiveStores(r.Context())
+func (h *Catalog) ListStores(c *gin.Context) {
+	stores, err := h.service.ActiveStores(c.Request.Context())
 	if err != nil {
-		writeCatalogError(w, err)
+		writeCatalogError(c, err)
 		return
 	}
 
@@ -51,30 +56,30 @@ func (h *Catalog) ListStores(w http.ResponseWriter, r *http.Request) {
 		response = append(response, resp)
 	}
 
-	writeJSON(w, http.StatusOK, response)
+	c.JSON(http.StatusOK, response)
 }
 
-// GET stores/{id}
+// GET stores/:id
 
-func (h *Catalog) Store(w http.ResponseWriter, r *http.Request) {
-	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+func (h *Catalog) Store(c *gin.Context) {
+	id, err := strconv.ParseInt(c.Param("id"), 10, 64)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, errorCodeInvalidRequest, "invalid id")
+		writeError(c, http.StatusBadRequest, errorCodeInvalidRequest, "invalid id")
 		return
 	}
 
-	store, err := h.service.Store(r.Context(), id)
+	store, err := h.service.Store(c.Request.Context(), id)
 	if err != nil {
-		writeCatalogError(w, err)
+		writeCatalogError(c, err)
 		return
 	}
 
 	response := newStoreResponse(store)
 
-	writeJSON(w, http.StatusOK, response)
+	c.JSON(http.StatusOK, response)
 }
 
-// GET stores/{id}/products
+// GET stores/:id/products
 
 type storeProductResponse struct {
 	ID         int64       `json:"id"`
@@ -96,16 +101,16 @@ func newStoreProductResponse(storeProduct service.StoreProduct) storeProductResp
 	}
 }
 
-func (h *Catalog) ListStoreProducts(w http.ResponseWriter, r *http.Request) {
-	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+func (h *Catalog) ListStoreProducts(c *gin.Context) {
+	id, err := strconv.ParseInt(c.Param("id"), 10, 64)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, errorCodeInvalidRequest, "invalid id")
+		writeError(c, http.StatusBadRequest, errorCodeInvalidRequest, "invalid id")
 		return
 	}
 
-	products, err := h.service.StoreProducts(r.Context(), id, r.URL.Query().Get("name"))
+	products, err := h.service.StoreProducts(c.Request.Context(), id, c.Query("name"))
 	if err != nil {
-		writeCatalogError(w, err)
+		writeCatalogError(c, err)
 		return
 	}
 
@@ -115,13 +120,16 @@ func (h *Catalog) ListStoreProducts(w http.ResponseWriter, r *http.Request) {
 		response = append(response, newStoreProductResponse(sp))
 	}
 
-	writeJSON(w, http.StatusOK, response)
+	c.JSON(http.StatusOK, response)
 }
 
-func writeCatalogError(w http.ResponseWriter, err error) {
-	if errors.Is(err, service.ErrStoreNotFound) {
-		writeError(w, http.StatusNotFound, errorCodeNotFound, "No store with this id")
+func writeCatalogError(c *gin.Context, err error) {
+	if writeTimeoutError(c, err) {
 		return
 	}
-	writeError(w, http.StatusInternalServerError, errorCodeInternal, errorMessageInternal)
+	if errors.Is(err, service.ErrStoreNotFound) {
+		writeError(c, http.StatusNotFound, errorCodeNotFound, "No store with this id")
+		return
+	}
+	writeError(c, http.StatusInternalServerError, errorCodeInternal, errorMessageInternal)
 }

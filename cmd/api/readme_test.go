@@ -13,6 +13,8 @@ import (
 	"gogrocery/internal/app"
 	"gogrocery/internal/domain"
 	"gogrocery/internal/repository/memory"
+
+	"github.com/gin-gonic/gin"
 )
 
 const readmePath = "../../README.md"
@@ -165,32 +167,41 @@ func TestReadmeCurlExamplesMatchRoutes(t *testing.T) {
 	required := []string{
 		"GET /healthz",
 		"GET /stores",
-		"GET /stores/{id}/products",
+		"GET /stores/:id/products",
 		"POST /carts",
-		"POST /carts/{id}/items",
-		"POST /carts/{id}/checkout",
-		"POST /orders/{id}/processing",
-		"POST /orders/{id}/fulfillment",
-		"POST /orders/{id}/payment",
-		"POST /orders/{id}/delivery",
+		"POST /carts/:id/items",
+		"POST /carts/:id/checkout",
+		"POST /orders/:id/processing",
+		"POST /orders/:id/fulfillment",
+		"POST /orders/:id/payment",
+		"POST /orders/:id/delivery",
 	}
 	identityFor := map[string]string{
-		"POST /carts":                   "X-Dev-Customer-Id",
-		"GET /carts/{id}":               "X-Dev-Customer-Id",
-		"POST /carts/{id}/items":        "X-Dev-Customer-Id",
-		"POST /carts/{id}/checkout":     "X-Dev-Customer-Id",
-		"POST /orders/{id}/payment":     "X-Dev-Customer-Id",
-		"GET /orders/{id}/payment":      "X-Dev-Customer-Id",
-		"POST /orders/{id}/processing":  "X-Dev-Employee-Id",
-		"POST /orders/{id}/fulfillment": "X-Dev-Employee-Id",
-		"POST /orders/{id}/delivery":    "X-Dev-Operator-Id",
+		"POST /carts":                  "X-Dev-Customer-Id",
+		"GET /carts/:id":               "X-Dev-Customer-Id",
+		"POST /carts/:id/items":        "X-Dev-Customer-Id",
+		"POST /carts/:id/checkout":     "X-Dev-Customer-Id",
+		"POST /orders/:id/payment":     "X-Dev-Customer-Id",
+		"GET /orders/:id/payment":      "X-Dev-Customer-Id",
+		"POST /orders/:id/processing":  "X-Dev-Employee-Id",
+		"POST /orders/:id/fulfillment": "X-Dev-Employee-Id",
+		"POST /orders/:id/delivery":    "X-Dev-Operator-Id",
 	}
 
-	mux := app.NewRouter()
+	// Match the registered routes without running handlers or changing order state.
+	mux := gin.New()
+	mux.RedirectTrailingSlash = false
+	for _, route := range app.NewRouter().Routes() {
+		mux.Handle(route.Method, route.Path, func(c *gin.Context) {
+			c.Header("X-Route", c.Request.Method+" "+c.FullPath())
+		})
+	}
 	seen := map[string]bool{}
 	for _, example := range examples {
 		req := httptest.NewRequest(example.method, example.path, nil)
-		_, pattern := mux.Handler(req)
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, req)
+		pattern := rec.Header().Get("X-Route")
 		if pattern == "" {
 			t.Errorf("curl example %s %s matches no route: %s", example.method, example.path, example.command)
 			continue
